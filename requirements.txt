@@ -1,0 +1,7 @@
+# ==============================================
+# Python dependencies for coin counter pipeline 
+# ==============================================
+
+opencv-python
+numpy
+matplotlib
