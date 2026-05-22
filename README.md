@@ -11,11 +11,11 @@ coin-counter/
 ├── data/
 │   ├── reference/                    # Single-coin reference images (labeled by filename)
 │   └── target/                       # Images to process (multiple coins)
-├── src/                              # Core pipeline modules
-│   └── image_preprocessor.py         # Bilateral filtering & image enhancement
 ├── common/                           # Shared utilities
 │   ├── logger.py                     # Structured logging setup
 │   └── paths.py                      # Project-root-relative path helpers
+├── src/                              # Core pipeline modules
+│   └── image_preprocessor.py         # Bilateral filtering & image enhancement
 ├── notebooks/                        # Exploratory / R&D notebooks
 ├── tests/
 │   ├── integration/                  # End-to-end pipeline tests
