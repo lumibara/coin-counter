@@ -1,0 +1,27 @@
+"""
+Project paths configuration for the coin-counter project.
+"""
+
+from pathlib import Path
+
+
+def get_project_root() -> Path:
+    """
+    Returns the absolute path to the repository root.
+
+    Current structure:
+    coin-counter/common/paths.py -> go up 1 level to reach coin-counter/
+    """
+    return Path(__file__).resolve().parents[1]
+
+
+def get_logs_dir() -> Path:
+    """Full path to the logs/ directory at the project root."""
+    logs_dir = get_project_root() / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    return logs_dir
+
+
+def get_coin_counter_pipeline_log_path() -> Path:
+    """Full path to the single log file used by the entire coin-counter pipeline."""
+    return get_logs_dir() / "coin_counter_pipeline.log"
