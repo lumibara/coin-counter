@@ -10,8 +10,7 @@ Current filters (applied in order):
 import cv2
 import numpy as np
 
-
-from common.logger import setup_logger, log_phase_start
+from common.logger import log_phase_start, setup_logger
 
 logger = setup_logger(__name__)
 
@@ -19,9 +18,10 @@ logger = setup_logger(__name__)
 class ImagePreprocessor:
     def __init__(
         self,
-        bilateral_diameter: int = 9,
-        bilateral_sigma_color: float = 75.0,
-        bilateral_sigma_space: float = 75.0,
+        bilateral_diameter: int = 15,
+        bilateral_sigma_color: float = 90.0,
+        bilateral_sigma_space: float = 70.0,
+        average_ksize: tuple[int] = (5, 5),
     ):
         """
         Initialize the image preprocessor.
@@ -34,6 +34,8 @@ class ImagePreprocessor:
         self._bilateral_diameter = bilateral_diameter
         self._bilateral_sigma_color = bilateral_sigma_color
         self._bilateral_sigma_space = bilateral_sigma_space
+
+        self._average_ksize = average_ksize
 
     def _apply_bilateral_filter(self, image: np.ndarray) -> np.ndarray:
         """Apply bilateral filter (edge-preserving smoothing)."""
@@ -51,6 +53,20 @@ class ImagePreprocessor:
             f"sigma_color={self._bilateral_sigma_color}, "
             f"sigma_space={self._bilateral_sigma_space})"
         )
+        logger.info("")
+
+        return filtered
+
+    def _apply_average_blur(self, image: np.ndarray) -> np.ndarray:
+        """Apply averaging blur for noise reduction."""
+        logger.info("# Applying average blur...")
+
+        filtered = cv2.blur(
+            image,
+            ksize=self._average_ksize,
+        )
+
+        logger.info(f"  Average blur completed! (ksize={self._average_ksize})")
         logger.info("")
 
         return filtered
@@ -75,6 +91,7 @@ class ImagePreprocessor:
         processed = image.copy()
 
         # Filter pipeline
+        processed = self._apply_average_blur(processed)
         processed = self._apply_bilateral_filter(processed)
 
         logger.info("SUCCESS! Image preprocessing pipeline completed successfully!")

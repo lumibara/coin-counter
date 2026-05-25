@@ -14,6 +14,7 @@ import cv2
 
 from common.logger import setup_logger, log_phase_start
 from src.image_preprocessor import ImagePreprocessor
+from src.ellipse_detector import EllipseDetector
 
 logger = setup_logger(__name__)
 
@@ -44,7 +45,7 @@ def main():
         logger.error(f"Image file not found: {image_path}")
         raise FileNotFoundError(f"Image file not found: {image_path}")
 
-    image = cv2.imread(str(image_path))
+    image = cv2.imread(image_path)
     if image is None:
         logger.error(f"Failed to load image (cv2.imread returned None): {image_path}")
         raise ValueError(f"Could not read image: {image_path}")
@@ -56,8 +57,11 @@ def main():
     preprocessor = ImagePreprocessor()
     filtered_image = preprocessor.preprocess(image)
 
+    #Step 3: Ellipse Detection
+    detector = EllipseDetector()
+    ellipses = detector.run(filtered_image)
+
     # TODO:
-    # Step 3: Ellipse Detection
     # Step 4: Coin classification
     # Step 5: Total amount calculation
 
