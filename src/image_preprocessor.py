@@ -4,7 +4,8 @@ Image Preprocessor - General-purpose image filtering and enhancement module.
 This class provides a clean, extensible pipeline for preprocessing images.
 
 Current filters (applied in order):
-1. Bilateral filtering (edge-preserving noise reduction)
+1. Averaging blur
+2. Bilateral filtering (edge-preserving noise reduction)
 """
 
 import cv2
