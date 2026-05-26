@@ -4,7 +4,8 @@ Main entry point for the Coin Counter ellipse detection pipeline.
 
 This script orchestrates the full pipeline:
 1. Image Preprocessing (filtering)
-2. Future: cutting segments, coin classification, etc.)
+2. Ellipse detection
+3. Future: Coin classification, etc.
 """
 
 import argparse
