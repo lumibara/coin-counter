@@ -71,23 +71,29 @@ class EdgeDetector:
         self._min_fragment_len = min_fragment_len
         self._outlier_percentile = outlier_percentile
 
-    @staticmethod
-    def _compute_canny_thresholds(gray: np.ndarray) -> tuple[int, int]:
+    def _compute_canny_thresholds(self, gray: np.ndarray) -> tuple[int, int]:
         """
-        Automatic Canny threshold estimation using the 10% strongest edges heuristic.
+        Automatic Canny threshold estimation using Otsu's method on gradient magnitude.
 
         gx, gy = Sobel gradients
-        upper = 90th percentile of gradient magnitude
+        upper = Otsu threshold on normalised gradient magnitude (scaled back to [0, max_grad])
         lower = upper / 2
         """
-        logger.info("# Computing automatic Canny thresholds using Sobel gradient...")
+        logger.info(
+            "# Computing automatic Canny thresholds using Otsu on gradient magnitude..."
+        )
 
-        gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
-        gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+        gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=self._canny_aperture_size)
+        gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=self._canny_aperture_size)
 
         grad = cv2.magnitude(gx, gy)
 
-        upper = float(np.percentile(grad, 90))
+        mag_u8 = cv2.normalize(grad, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+        otsu_u8, _ = cv2.threshold(mag_u8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+        # Scale the Otsu threshold back to the original gradient magnitude range
+        scale = float(grad.max()) / 255.0
+        upper = otsu_u8 * scale
         lower = upper / 2.0
 
         logger.info(f"  Auto Canny thresholds: lower={lower:.1f}, upper={upper:.1f}")
@@ -276,7 +282,7 @@ class EdgeDetector:
             return [pts] if N >= self._min_fragment_len else []
 
         return valid_fragments
-    
+
     def _extract_edges(self, image: np.ndarray) -> List[np.ndarray]:
         """
         Extract edges using Canny and return full contours.
@@ -289,10 +295,18 @@ class EdgeDetector:
         else:
             gray = image.copy()
 
-        # Step 2: Cunny parameter estimation + Edge extraction
+        # # Step 2: CLAHE — normalise local contrast so dark coins get comparable gradient strength
+        # clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        # gray = clahe.apply(gray)
+
+        # Step 3: Canny parameter estimation + edge extraction
         lower_thr, upper_thr = self._compute_canny_thresholds(gray)
         edge_map = cv2.Canny(
-            gray, lower_thr, upper_thr, apertureSize=self._canny_aperture_size
+            gray,
+            lower_thr,
+            upper_thr,
+            apertureSize=self._canny_aperture_size,
+            L2gradient=False,
         )
         contours, _ = cv2.findContours(edge_map, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
 
