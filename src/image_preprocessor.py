@@ -81,14 +81,14 @@ class ImagePreprocessor:
         self._median_ksize = ksize
 
         logger.info(
-            f"  Estimated parameters: Gaussian sigma={sigma:.2f}, spike density={density:.2f}"
+            f"  * Estimated parameters: Gaussian sigma={sigma:.2f}, spike density={density:.2f}"
         )
-        logger.info(f"  Filter parameters: Median:     ksize={self._median_ksize}")
+        logger.info(f"  * Filter parameters: Median:     ksize={self._median_ksize}")
         logger.info(
-            f"                     Bbilateral: sigmaColor={self._bilateral_sigma_color:.2f}"
+            f"                       Bbilateral: sigmaColor={self._bilateral_sigma_color:.2f}"
         )
         logger.info(
-            f"                                 sigmaSpace={self._bilateral_sigma_space:.2f}"
+            f"                                   sigmaSpace={self._bilateral_sigma_space:.2f}"
         )
         logger.info("")
 

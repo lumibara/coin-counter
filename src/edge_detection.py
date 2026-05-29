@@ -9,13 +9,16 @@ and noise reduction to produce clean contours even in challenging
 conditions (noise, partial arcs, broken edges).
 
 Pipeline Steps:
+
     1. Adaptive Canny Edge Detection
        - Automatic threshold calculation using Otsu's method on Sobel gradient magnitude
+
     2. Per-Contour Validation
        - Minimum point count filter
        - Curvature coherence analysis (rejects zig-zag noise)
        - Line-likeness rejection via PCA eigenvalue ratio
        - Ellipse fitting quality check (area + ellipticity)
+       
     3. Per-contour outlier Segment Pruning
        - Sliding window curvature voting
        - Removes locally noisy segments while preserving valid arcs
@@ -106,7 +109,7 @@ class EdgeDetector:
         upper = otsu_u8 * scale
         lower = upper / 2.0
 
-        logger.info(f"  Auto Canny thresholds: lower={lower:.1f}, upper={upper:.1f}")
+        logger.info(f"  * Auto Canny thresholds: lower={lower:.1f}, upper={upper:.1f}")
         logger.info("")
 
         return int(lower), int(upper)
@@ -298,7 +301,7 @@ class EdgeDetector:
         """
         Extract edges using Canny and return full edges.
         """
-        logger.info("[1/2] Starting edge extraction...")
+        logger.info("Starting edge extraction...")
 
         # Step 1: Convert to grayscale
         if len(image.shape) == 3:
@@ -336,7 +339,7 @@ class EdgeDetector:
         Perform full validation on every extracted edge and then prune outlier
         segments (those average curvature is a statistical outlier).
         """
-        logger.info("[2/2] Starting edge validation and pruning...")
+        logger.info("Starting edge validation and pruning...")
 
         valid_edges: List[dict] = []
 

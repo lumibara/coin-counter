@@ -25,7 +25,7 @@ def setup_logger(name: str, level: int = logging.INFO):
     logger.setLevel(level)
 
     formatter = logging.Formatter(
-        fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        fmt="%(asctime)s | %(levelname)-8s | %(name)-25s | %(message)s",
         datefmt="%H:%M:%S",
     )
 
@@ -55,7 +55,7 @@ def log_phase_start(logger: logging.Logger, phase_name: str, description: str = 
     separator = "=" * 90
 
     logger.info(separator)
-    logger.info(f"# STARTING PHASE: {phase_name.upper()}")
+    logger.info(f"# PHASE: {phase_name.upper()}")
     if description:
         logger.info(description)
     logger.info(separator)

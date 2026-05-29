@@ -1,18 +1,38 @@
 """
-Ellipse Detector - Robust ellipse detection from pre-extracted edges module.
+Ellipse Detector - Robust Multi-Ellipse Detection Pipeline
 
-This class implements a complete pipeline specifically designed
-to detect one or multiple ellipses.
+This class implements a complete, high-performance pipeline for detecting 
+one or multiple ellipses from pre-extracted contours. It is designed to 
+handle challenging conditions including noise, partial arcs, overlapping 
+contours, and fragmented edges.
 
-This class takes a list of contours and performs:
-    1. Selection of the longest contours
-    2. Initial ellipse fitting
-    3. Overlap-based contour merging
-    4. Area-based small-ellipse merging
-    5. Final ellipse re-fitting on merged groups
+The pipeline combines several robust strategies:
 
-Returns list of detected ellipses in skimage EllipseModel format:
-    (xc, yc, a, b, theta) — center, semi-major, semi-minor, rotation angle (radians)
+    1. Initial Fitting on Promising Contours
+       - Selects the longest contours (most informative)
+       - Fits ellipses using these contours only
+
+    2. Iterative Pairwise Merging
+       - Merges ellipses with significant spatial overlap
+       - Uses two-stage logic: automatic merge for very high overlap, 
+         and IoU-validated merge for moderate overlap
+       - Prioritizes larger ellipses
+
+    3. Small Ellipse Clustering
+       - Merges nearby small ellipses that likely belong to the same object
+       - Applies strict IoU validation to prevent quality degradation
+
+    4. Free Edge Absorption via Annulus Test
+       - Uses annular regions around fitted ellipses to capture nearby free edges
+       - Absorbs edges with high coverage ratio into the best-matching ellipse
+
+    5. Final Assignment & Cleanup
+       - Assigns remaining free edges using distance ranking + IoU validation
+       - Removes tiny ellipses that are likely noise or artifacts
+       - Optional early stopping based on overall coverage quality
+
+Output format:
+    List of tuples in skimage EllipseModel format: (xc, yc, a, b, theta)
 """
 
 from typing import List, Tuple
@@ -30,34 +50,52 @@ class EllipseDetector:
     def __init__(
         self,
         fraction: float = 0.3,
-        ellipse_overlap_thr: float = 0.3,
+        ellipse_merge_thr: float = 0.3,
+        ellipse_auto_merge_thr: float = 0.5,
         area_ratio_thr: float = 0.9,
+        merge_iou_ratio_thr: float = 0.9,
         max_ellipticity: float = 10.0,
+        ellipse_surface_width: float = 5.0,
+        min_annulus_coverage_thr: float = 0.7,
+        min_ellipse_area_ratio_thr=0.3,
+        final_coverage_thr: float = 0.97,
     ):
         """
         Initialize the ellipse detector.
 
         Args:
             fraction:                    Fraction of the longest contours to use for initial fitting
-            ellipse_overlap_threshold:   Minimum ellipse overlap ratio to merge contours
+            ellipse_merge_thr:           Minimum ellipse overlap ratio to consider two ellipses
+                                           as merge candidates
+            ellipse_auto_merge_thr:      Overlap ratio above which two ellipses are merged automatically
             area_ratio_thr:              Threshold to consider an ellipse "small"
+            merge_iou_ratio_thr:         Minimum allowed ratio of (posterior IoU / prior IoU)
+                                           for a merge acceptance
             max_ellipticity:             Maximum allowed major axis/minor axis ratio
+            ellipse_surface_width_thr:   Width of the annulus around the ellipse surface (in pixels)
+            ellipse_annulus_width:       Width of the annulus (+- distance in pixels) around
+                                           the ellipse surface
+            min_annulus_coverage_thr:
         """
         self._fraction = fraction
-        self._ellipse_overlap_thr = ellipse_overlap_thr
+        self._ellipse_merge_thr = ellipse_merge_thr
+        self._ellipse_auto_merge_thr = ellipse_auto_merge_thr
         self._area_ratio_thr = area_ratio_thr
+        self._merge_iou_ratio_thr = merge_iou_ratio_thr
         self._max_ellipticity = max_ellipticity
+        self._ellipse_surface_width = ellipse_surface_width
+        self._min_annulus_coverage_thr = min_annulus_coverage_thr
+        self._min_ellipse_area_ratio_thr = min_ellipse_area_ratio_thr
+        self._final_coverage_thr = final_coverage_thr
 
-    @staticmethod
     def _fit_ellipses_on_contours(
-        contours: List[np.ndarray],
-        max_ellipticity: float = 10.0,
+        self, contours: List[np.ndarray]
     ) -> List[Tuple[tuple, np.ndarray]]:
         """
         Fit ellipses to a list of contours using skimage EllipseModel.
 
         Returns:
-            List of (params, contour) tuples for further processing/merging.
+            List of (params, contour) tuples.
         """
         model = EllipseModel()
         ellipse_contour_pairs = []
@@ -69,9 +107,12 @@ class EllipseDetector:
                 if model.estimate(contour):
                     params = model.params
                     a, b = params[2], params[3]
-                    if a > 0 and b > 0 and a / b < max_ellipticity:
+                    if a > 0 and b > 0 and a / b < self._max_ellipticity:
                         ellipse_contour_pairs.append((params, contour.copy()))
-            except Exception:
+            except Exception as e:
+                logger.warning(
+                    f" * Ellipse fitting failed on contour with {len(contour)} points: {e}"
+                )
                 continue
 
         return ellipse_contour_pairs
@@ -79,9 +120,11 @@ class EllipseDetector:
     @staticmethod
     def _ellipse_overlap_ratio(e1: tuple, e2: tuple, canvas_size: int = 200) -> float:
         """
-        Fast rasterization-based overlap ratio (intersection area / smaller ellipse area).
+        Compute the overlap ratio between two ellipses using rasterization.
 
-        Uses dynamic bounding box + scaling to avoid clipping and ensure accuracy.
+        Calculates intersection area divided by the area of the smaller ellipse.
+        Uses dynamic bounding box calculation and scaling to minimize clipping
+        artifacts and ensure numerical accuracy.
         """
         xc1, yc1, a1, b1, theta1 = e1
         xc2, yc2, a2, b2, theta2 = e2
@@ -152,18 +195,19 @@ class EllipseDetector:
 
     @staticmethod
     def _pointwise_distance_to_ellipse(
-        contour_points: np.ndarray,
-        params: tuple,
+        ellipse_params: tuple, contour: np.ndarray
     ) -> float:
         """
-        Compute the Euclidean distances of contour points to the ellipse surface.
+        Compute the Euclidean distance from each contour point to the nearest point
+        on the ellipse surface.
 
-        Uses robust Newton-Raphson orthogonal projection with sign restoration.
+        Uses dense angular sampling in the first quadrant + sign restoration
+        for fast and robust approximation
         """
-        if len(contour_points) == 0:
+        if len(contour) == 0:
             return np.array([], dtype=np.float64)
 
-        xc, yc, a, b, theta = params
+        xc, yc, a, b, theta = ellipse_params
         a_semi = max(a / 1.0, 1e-6)
         b_semi = max(b / 1.0, 1e-6)
 
@@ -171,8 +215,8 @@ class EllipseDetector:
         sin_theta = np.sin(theta)
 
         # Step 1: Translate and rotate to ellipse-aligned coordinates
-        dx = contour_points[:, 0] - xc
-        dy = contour_points[:, 1] - yc
+        dx = contour[:, 0] - xc
+        dy = contour[:, 1] - yc
         x_rot = dx * cos_theta + dy * sin_theta
         y_rot = -dx * sin_theta + dy * cos_theta
 
@@ -181,43 +225,31 @@ class EllipseDetector:
         y_abs = np.abs(y_rot)
 
         # Step 3: Generate evenly distributed points in the 1st quadrant using angles
-        # Angles from 0 to pi/2 (90 degrees) covers the entire first quadrant perfectly
         angles = np.linspace(0, np.pi / 2, 200)
-        ellipse_x = a_semi * np.cos(angles)  # shape: (200,)
-        ellipse_y = b_semi * np.sin(angles)  # shape: (200,)
+        ellipse_x = a_semi * np.cos(angles)
+        ellipse_y = b_semi * np.sin(angles)
 
         # Step 4: Find the shortest distance for each contour point
-        # We reshape arrays to leverage NumPy broadcasting for a mega-comparison matrix
-        # x_abs[:, None] has shape (N, 1), ellipse_x[None, :] has shape (1, 200)
         dx_matrix = x_abs[:, None] - ellipse_x[None, :]
         dy_matrix = y_abs[:, None] - ellipse_y[None, :]
-
-        # Combined distance matrix of shape (N, 200)
         dist_matrix = np.sqrt(dx_matrix**2 + dy_matrix**2)
 
-        # For each of the N contour points, find the minimum distance out of the 200 samples
         min_dists = np.min(dist_matrix, axis=1)
 
         return min_dists
 
     def _compute_ellipse_contour_iou(
-        self,
-        params: tuple,
-        contour: np.ndarray,
-        distance_thr: float = 5.0,  # ±20px gap as you mentioned
+        self, ellipse_params: tuple, contour: np.ndarray
     ) -> float:
         """
         Compute IoU-like ratio for a contour relative to a fitted ellipse.
 
-        ratio = (number of contour points lying within ±distance_thr of the ellipse boundary)
-                / total number of contour points
-
-        Used to decide whether adding a free edge improves or degrades the ellipse fit.
+        ratio = (number of contour points lying within +-ellipse_surface_width_thr of the ellipse surface)
+                 / total number of contour points
         """
-        # Reuse the same exact projection logic as in overlap ratio
-        dists = self._pointwise_distance_to_ellipse(contour, params)
+        dists = self._pointwise_distance_to_ellipse(ellipse_params, contour)
 
-        close_points = np.sum(dists < distance_thr)
+        close_points = np.sum(dists < self._ellipse_surface_width)
         iou_ratio = close_points / len(contour)
 
         return float(iou_ratio)
@@ -229,7 +261,7 @@ class EllipseDetector:
         """
         Select the longest of contours and fit ellipses to them using skimage EllipseModel.
         """
-        logger.info("[1/*] Starting initial ellipse fitting on longest contours...")
+        logger.info("# Starting initial ellipse fitting on longest contours...")
 
         # Step 1: Select longest contours
         sorted_contours = sorted(contours, key=len, reverse=True)
@@ -241,63 +273,59 @@ class EllipseDetector:
         free_contours = sorted_contours[num_to_take:]
 
         logger.info(
-            f"  Selected {num_to_take}/{n} longest contours for initial fitting"
+            f"  * Selected {num_to_take}/{n} longest contours for initial fitting"
         )
         logger.info("")
 
         # Step 2: Fit ellipses
         ellipse_contour_pairs = self._fit_ellipses_on_contours(selected_contours)
 
-        logger.info(f"SUCCESS! Fitted {len(ellipse_contour_pairs)} initial ellipses")
+        logger.info(
+            f"SUCCESS! Finnished initial ellipse fiting. Current # of ellipses: {len(ellipse_contour_pairs)}"
+        )
         logger.info("")
         logger.info("*" * 50)
         logger.info("")
 
         return ellipse_contour_pairs, free_contours
-    
+
     def _compute_annulus_coverage_ratio(
         self,
         ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
         edges: List[np.ndarray],
-        annulus_width: float = 10.0,
     ) -> float:
         """
-        Compute how well the current ellipses cover the given edges using annuli.
+        Compute global coverage ratio of all edges by the union of all ellipse annuli.
 
-        For each ellipse we build an annulus of ±annulus_width around its surface.
-        Then we calculate the global ratio:
-
-            (total number of points from all edges lying inside any annulus) 
-            / (total number of points in all edges)
+        coverage_ratio = (total number of points from all edges lying inside any annulus)
+                          / (total number of points in all edges)
         """
-        if not edges or not ellipse_contour_pairs:
+        if not edges:
+            logger.warning("Cannot compute annulus coverage: no edges provided")
+            return 0.0
+        if not ellipse_contour_pairs:
+            logger.warning("Cannot compute annulus coverage: no ellipses available")
             return 0.0
 
-        logger.info(f"Computing annulus coverage ratio (±{annulus_width}px)...")
-
-        # Collect ALL points from all edges
+        # Step 1: Collect all points from all edges
         all_points = np.vstack(edges) if len(edges) > 0 else np.empty((0, 2))
         total_points = len(all_points)
 
         if total_points == 0:
+            logger.warning("No points in provided edges")
             return 0.0
 
-        # Count points inside any ellipse annulus
-        inside_count = 0
+        # Step 2: Count points inside any ellipse annulus
+        #         + calculate the coverage ratio
+        covered = np.zeros(total_points, dtype=bool)
 
         for params, _ in ellipse_contour_pairs:
-            # Compute distance of every point to this ellipse surface
-            dists = self._pointwise_distance_to_ellipse(all_points, params)
+            dists = self._pointwise_distance_to_ellipse(params, all_points)
+            covered |= dists <= 2 * self._ellipse_surface_width
 
-            # Count points inside the annulus
-            inside_count += np.sum(dists <= annulus_width)
+        inside_count = np.sum(covered)
 
         coverage_ratio = inside_count / total_points
-
-        logger.info(
-            f"Annulus coverage ratio: {coverage_ratio:.4f} "
-            f"({inside_count:,}/{total_points:,} points covered)"
-        )
 
         return float(coverage_ratio)
 
@@ -306,53 +334,60 @@ class EllipseDetector:
         ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
     ) -> List[Tuple[tuple, np.ndarray]]:
         """
-        Merge contours whose ellipses have high overlap using incremental pairwise merging.
+        Merge ellipses with significant overlap using greedy pairwise merging.
 
-        - Ellipses are sorted by area (biggest first).
-        - Biggest ellipses are merged with other big ellipses preferentially.
-        - If overlap > 0.8 → automatic merge (no IoU check).
-        - Otherwise → IoU validation (posterior >= 0.9 * prior_avg).
+        Processing order:
+            - Ellipses are sorted by area (largest first)
+            - Pairs are considered in descending order of overlap ratio
+
+        Merge rules:
+            - If overlap > ellipse_auto_merge_thr -> automatic merge
+            - Otherwise -> merge only if posterior IoU >= merge_iou_ratio_thr * prior_avg IoU
+              (prevents quality degradation)
+
+        The process repeats until no more valid merges are found.
         """
         n = len(ellipse_contour_pairs)
         logger.info(
-            f"[2/*] Starting pairwise overlap-based merging of {n} ellipse-contour pairs..."
+            f"# Starting pairwise overlap-based merging of {n} ellipse-contour pairs..."
         )
 
         if n <= 1:
-            logger.info("No merging needed (<= 1 pair)")
+            logger.info("No merging needed: only one or less pair received")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
             return ellipse_contour_pairs
 
-        # Work on a mutable copy
         current_pairs = ellipse_contour_pairs[:]
 
-        # Sort by area descending (biggest ellipses first)
+        # Sort by area descending
         current_pairs.sort(key=lambda p: np.pi * p[0][2] * p[0][3], reverse=True)
 
-        logger.info("Ellipses sorted by area (largest first)")
-
         iteration = 0
-        max_iterations = 30
+        max_iterations = len(ellipse_contour_pairs)
 
+        # Iteratively merge overlapping pairs until no more merges are possible
         while iteration < max_iterations:
             iteration += 1
             merged_something = False
 
-            # Rebuild candidates (highest overlap first)
+            # Step 1: Rebuild candidates (highest overlap first)
             candidates = []
             for i in range(len(current_pairs)):
                 for j in range(i + 1, len(current_pairs)):
                     overlap = self._ellipse_overlap_ratio(
                         current_pairs[i][0], current_pairs[j][0]
                     )
-                    if overlap > self._ellipse_overlap_thr:
+                    if overlap > self._ellipse_merge_thr:
                         candidates.append((overlap, i, j))
 
             if not candidates:
                 break
 
-            candidates.sort(reverse=True)  # highest overlap first
+            candidates.sort(reverse=True)
 
-            # Try merges starting from highest overlap
+            # Step 2: Try merges starting from highest overlap
             for overlap, idx1, idx2 in candidates:
                 if idx1 >= len(current_pairs) or idx2 >= len(current_pairs):
                     continue
@@ -360,8 +395,9 @@ class EllipseDetector:
                 pair1 = current_pairs[idx1]
                 pair2 = current_pairs[idx2]
 
-                # Automatic merge if overlap is very high
-                if overlap > 0.5:
+                # Case A: Overlap ratio is bigger than ellipse_auto_merge_thr
+                #         -> Automatic merge
+                if overlap > self._ellipse_auto_merge_thr:
                     merged_contour = np.vstack([pair1[1], pair2[1]])
                     fitted = self._fit_ellipses_on_contours([merged_contour])
                     if fitted:
@@ -371,11 +407,14 @@ class EllipseDetector:
                         current_pairs[idx1] = (new_params, merged_contour)
                         del current_pairs[idx2]
                         merged_something = True
-                        logger.info(f"  Auto-merged (very high overlap={overlap:.3f})")
+                        logger.info(
+                            f"  * Overlap={overlap:.2f} : Auto accept pairwise merge"
+                        )
                         break
                     continue
 
-                # Normal merge with IoU validation
+                # Case B: Overlap ratio lies within [ellipse_auto_merge_thr, ellipse_auto_merge_thr]
+                #         -> Perform IoU validation to ensure merge doesn't degrade quality
                 prior_iou1 = self._compute_ellipse_contour_iou(pair1[0], pair1[1])
                 prior_iou2 = self._compute_ellipse_contour_iou(pair2[0], pair2[1])
                 prior_avg = (prior_iou1 + prior_iou2) / 2.0
@@ -390,7 +429,7 @@ class EllipseDetector:
                     new_params, merged_contour
                 )
 
-                if posterior_iou >= 0.9 * prior_avg:
+                if posterior_iou >= self._merge_iou_ratio_thr * prior_avg:
                     if idx1 > idx2:
                         idx1, idx2 = idx2, idx1
                     current_pairs[idx1] = (new_params, merged_contour)
@@ -398,21 +437,24 @@ class EllipseDetector:
 
                     merged_something = True
                     logger.info(
-                        f"  Accepted pairwise merge (overlap={overlap:.3f}, "
-                        f"prior={prior_avg:.3f} → posterior={posterior_iou:.3f})"
+                        f"  * Overlap={overlap:.2f} : IoU test: "
+                        f"{prior_avg:.2f} -> {posterior_iou:.2f} : "
+                        "Accept pairwise merge"
                     )
                     break
                 else:
                     logger.info(
-                        f"  Rejected pairwise merge (overlap={overlap:.3f}, "
-                        f"prior={prior_avg:.3f} → posterior={posterior_iou:.3f} — IoU degraded)"
+                        f"  * Overlap={overlap:.2f} : IoU test: "
+                        f"{prior_avg:.2f} -> {posterior_iou:.2f} : "
+                        "Reject merge (new ellipse doesn't fit well)"
                     )
 
             if not merged_something:
                 break
 
+        logger.info("")
         logger.info(
-            f"SUCCESS! Finished pairwise merging. Final count: {len(current_pairs)} ellipses"
+            f"SUCCESS! Finished pairwise merging. Current # of ellipses: {len(current_pairs)}"
         )
         logger.info("")
         logger.info("*" * 50)
@@ -425,25 +467,37 @@ class EllipseDetector:
         ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
     ) -> List[Tuple[tuple, np.ndarray]]:
         """
-        Iteratively merge small ellipses that are close in space.
-        Merges are done pairwise with IoU validation.
-        Continues until no more merges are possible.
-        """
-        logger.info("[3/*] Starting area-based merging of small ellipses...")
+        Iteratively merge small ellipses that are spatially close to each other.
 
-        if len(ellipse_contour_pairs) < 2:
-            logger.info("No merging needed (less than 2 ellipses)")
+        Only ellipses whose area is below `area_ratio_thr * max_area` are considered
+        for merging. Two small ellipses are merged if:
+            - Their centers are closer than the major axis of the largest ellipse, and
+            - The merge does not significantly degrade ellipse quality (IoU test).
+
+        The process repeats pairwise until no more beneficial merges are found.
+        """
+        n = len(ellipse_contour_pairs)
+        logger.info(
+            f"# Starting pairwise distance-based merging of {n} ellipse-contour pairs..."
+        )
+
+        if n <= 2:
+            logger.info("")
+            logger.info("No merging needed: only two or less pairs received")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
             return ellipse_contour_pairs
 
         current_pairs = ellipse_contour_pairs[:]
         iteration = 0
-        max_iterations = 20  # safety limit
+        max_iterations = len(ellipse_contour_pairs)
 
-        while True:
+        while iteration < max_iterations:
             iteration += 1
             merged_something = False
 
-            # Precompute areas
+            # Step 1: Precompute areas, thresholds, and indeces of small ellipses
             areas = [np.pi * p[2] * p[3] for p, _ in current_pairs]
             if not areas:
                 break
@@ -452,16 +506,17 @@ class EllipseDetector:
             area_thr = self._area_ratio_thr * max_area
             max_major = max(p[2] for p, _ in current_pairs)
 
-            # Find all small ellipses
             small_indices = [i for i, area in enumerate(areas) if area < area_thr]
 
             if len(small_indices) < 2:
                 break
 
-            # Try pairwise merges among small ellipses
+            # Step 2: Try to merge small ellipses pairwise
             i = 0
             while i < len(small_indices):
                 idx1 = small_indices[i]
+                merged_in_this_iteration = False
+
                 for j in range(i + 1, len(small_indices)):
                     idx2 = small_indices[j]
 
@@ -474,19 +529,15 @@ class EllipseDetector:
                     dist = np.hypot(
                         pair1[0][0] - pair2[0][0], pair1[0][1] - pair2[0][1]
                     )
-
                     if dist >= max_major:
                         continue
 
-                    # --- Prior IoU ---
                     prior_iou1 = self._compute_ellipse_contour_iou(pair1[0], pair1[1])
                     prior_iou2 = self._compute_ellipse_contour_iou(pair2[0], pair2[1])
                     prior_avg = (prior_iou1 + prior_iou2) / 2.0
 
-                    # Merge
                     merged_contour = np.vstack([pair1[1], pair2[1]])
                     fitted = self._fit_ellipses_on_contours([merged_contour])
-
                     if not fitted:
                         continue
 
@@ -495,8 +546,7 @@ class EllipseDetector:
                         new_params, merged_contour
                     )
 
-                    if posterior_iou >= 0.9 * prior_avg:
-                        # Accept merge
+                    if posterior_iou >= self._merge_iou_ratio_thr * prior_avg:
                         if idx1 > idx2:
                             idx1, idx2 = idx2, idx1
 
@@ -504,23 +554,33 @@ class EllipseDetector:
                         del current_pairs[idx2]
 
                         merged_something = True
+                        merged_in_this_iteration = True
+
                         logger.info(
-                            f"  Accepted small ellipse merge (dist={dist:.1f}, "
-                            f"prior={prior_avg:.3f} → posterior={posterior_iou:.3f})"
+                            f"  * Center distance={dist:.2f} : IoU test: "
+                            f"{prior_avg:.2f} -> {posterior_iou:.2f} : "
+                            "Accept pairwise merge"
                         )
-                        break  # restart after merge
+                        break  # Break inner loop -> restart search
+                    else:
+                        logger.info(
+                            f"  * Center distance={dist:.2f} : IoU test: "
+                            f"{prior_avg:.2f} -> {posterior_iou:.2f} : "
+                            "Reject merge (new ellipse doesn't fit well)"
+                        )
 
-                else:
-                    i += 1
-                    continue
-                break  # restart outer loop after successful merge
+                if merged_in_this_iteration:
+                    break  # Break outer while loop -> restart full search
 
-            if not merged_something or iteration > max_iterations:
+                i += 1  # Try next small ellipse
+
+            # If no merge happened in this full pass, we are done
+            if not merged_something:
                 break
 
+        logger.info("")
         logger.info(
-            f"SUCCESS! After small-ellipse merging: {len(current_pairs)} ellipse-contour pairs "
-            f"({iteration} iterations)"
+            f"SUCCESS! Finished pairwise merging. Current # of ellipses: {len(current_pairs)}"
         )
         logger.info("")
         logger.info("*" * 50)
@@ -536,46 +596,65 @@ class EllipseDetector:
         """
         Absorb free edges into existing ellipses using annulus overlap test.
 
-        Uses _compute_annulus_coverage_ratio internally for consistent ratio calculation.
+        Processing order:
+            - For each existing ellipse, compute coverage ratio of every free edge
+              inside its ±ellipse_surface_width_thr annulus.
+            - If coverage ratio >= min_annulus_coverage_thr (default 0.7),
+              mark the edge as a candidate for that ellipse.
+            - If one free edge is a good candidate for multiple ellipses,
+              choose the one with the highest coverage ratio.
+            - Absorb (merge) the free edge into its best-matching ellipse.
+            - After all absorptions, re-fit all updated ellipses.
         """
-        if not free_edges or not ellipse_contour_pairs:
-            return ellipse_contour_pairs, free_edges
-
         logger.info(
-            f"Starting absorption of {len(free_edges)} free edges via annulus test..."
+            f"# Starting absorption of {len(free_edges)} free edges via annulus test..."
         )
+
+        if not ellipse_contour_pairs:
+            logger("")
+            logger.warning("Cannot perform free edge absorption: no ellipses available")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
+            return ellipse_contour_pairs, free_edges
+        if not free_edges:
+            logger.info("")
+            logger.warning("Cannot perform free edge absorption: no free edges left")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
+            return ellipse_contour_pairs, free_edges
 
         current_pairs = ellipse_contour_pairs[:]
         remaining_free = free_edges[:]
 
-        absorption_map = {}  # edge_id → (best_pair_idx, best_ratio)
+        absorption_map = {}  # edge_id -> (best_pair_idx, best_ratio)
 
-        for pair_idx, (params, _) in enumerate(current_pairs):
+        # Step 1: Find best ellipse for each free edge using annulus coverage
+        for pair_idx, (ellipse_params, _) in enumerate(current_pairs):
             for free_edge in remaining_free:
                 edge_id = id(free_edge)
 
-                # Use the service method with single ellipse + single edge
+                # Calculate what fraction of the free edge lies inside this ellipse's annulus
                 ratio = self._compute_annulus_coverage_ratio(
-                    [(params, None)],          # single ellipse
-                    [free_edge],               # single edge
-                    annulus_width=10.0
+                    [(ellipse_params, None)], [free_edge]
                 )
 
-                if ratio < 0.7:
+                if ratio < self._min_annulus_coverage_thr:
                     continue
 
-                # Keep the best ellipse for this edge
+                # Keep the ellipse with the highest coverage ratio for this edge
                 if edge_id not in absorption_map or ratio > absorption_map[edge_id][1]:
                     absorption_map[edge_id] = (pair_idx, ratio)
 
-        # Perform absorptions
+        # Step 2: Merge free edges into their best ellipse (absorption)
         absorbed_count = 0
         for edge_id, (best_pair_idx, best_ratio) in absorption_map.items():
             free_edge = next((e for e in remaining_free if id(e) == edge_id), None)
             if free_edge is None:
                 continue
 
-            # Absorb
+            # Absorb the edge into the chosen ellipse
             params, contour = current_pairs[best_pair_idx]
             new_contour = np.vstack([contour, free_edge])
 
@@ -583,57 +662,72 @@ class EllipseDetector:
             remaining_free = [e for e in remaining_free if id(e) != edge_id]
             absorbed_count += 1
 
-        logger.info(f"Absorbed {absorbed_count} free edges into existing ellipses")
+        logger.info(f"  * Absorbed {absorbed_count} free edges into existing ellipses")
+        logger.info("")
 
-        # Final refit
+        # Step 3: Final refit of all updated ellipses
         for i in range(len(current_pairs)):
             _, contour = current_pairs[i]
             fitted = self._fit_ellipses_on_contours([contour])
             if fitted:
                 current_pairs[i] = fitted[0]
 
-        logger.info(f"Refit completed. Remaining free edges: {len(remaining_free)}")
+        logger.info(
+            f"SUCCESS! Finished free contours absorption. Remaining free: {len(remaining_free)}"
+        )
+        logger.info("")
+        logger.info("*" * 50)
         logger.info("")
 
         return current_pairs, remaining_free
 
     def _assign_free_edges(
         self,
-        current_pairs: List[Tuple[tuple, np.ndarray]],
+        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
         free_edges: List[np.ndarray],
     ) -> List[Tuple[tuple, np.ndarray]]:
         """
-        Assign free edges (not selected in the initial longest pass) to existing ellipses
-        or create new ellipses from them.
+        Assign remaining free edges to existing ellipses or create new ones.
 
-        Algorithm:
-          1. Sort free edges by length (longest first).
-          2. For each free edge:
-             - Compute average distance to all current ellipses and rank them (closest first).
-             - Try to merge with the best ellipses one by one.
-             - Accept merge only if posterior IoU >= 0.9 * prior IoU.
-             - If no ellipse accepts it -> create a new ellipse from this edge alone.
-          3. When an ellipse is updated or a new one is created, the ranking for remaining
-             edges is dynamically recomputed (small number of edges makes this feasible).
+        Processing order:
+            1. Sort free edges by length (longest first).
+            2. For each free edge:
+                - Rank all existing ellipses by average point-to-ellipse distance.
+                - Try to merge with the closest ellipses one by one.
+                - Accept merge only if posterior IoU >= merge_iou_ratio_thr * prior IoU.
+                - If no ellipse accepts it, create a new ellipse from this edge.
+            3. Ranking is dynamically updated after each successful assignment.
         """
-        if not free_edges:
-            return current_pairs
-
         logger.info(
-            f"[4/*] Starting assignment of {len(free_edges)} free edges to ellipses..."
+            f"# Starting assignment of {len(free_edges)} free edges to ellipses..."
         )
 
-        assigned_pairs = current_pairs[:]
+        if not ellipse_contour_pairs:
+            logger.info("")
+            logger.warning("Cannot perform free edge assignment: no ellipses available")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
+            return []
+        if not free_edges:
+            logger.info("")
+            logger.warning("Cannot perform free edge aassignment: no free edges left")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
+            return ellipse_contour_pairs
+
+        assigned_pairs = ellipse_contour_pairs[:]
 
         # Sort free edges by length (longest first)
         remaining_free = sorted(free_edges, key=len, reverse=True)
 
         for free_edge in remaining_free:
-            # Compute current ranking of ellipses for this edge (closest first)
+            # Step 1: Rank ellipses by average distance (closest first)
             ranked = []
             for params, _ in assigned_pairs:
                 avg_dist = np.mean(
-                    self._pointwise_distance_to_ellipse(free_edge, params)
+                    self._pointwise_distance_to_ellipse(params, free_edge)
                 )
                 ranked.append((avg_dist, params))
 
@@ -641,6 +735,7 @@ class EllipseDetector:
 
             assigned = False
 
+            # Step 2: Try to merge with best ellipses in order
             for avg_dist, best_params in ranked:
                 # Find the pair containing this ellipse
                 for idx, (existing_params, existing_contour) in enumerate(
@@ -649,33 +744,30 @@ class EllipseDetector:
                     if existing_params != best_params:
                         continue
 
+                    # Early rejection: too far from ellipse (rough distance check)
                     if avg_dist > 3 * existing_params[2]:
                         continue
 
-                    # Compute prior IoU
                     prior_iou = self._compute_ellipse_contour_iou(
                         existing_params, existing_contour
                     )
 
-                    # Try merge
                     merged_contour = np.vstack([existing_contour, free_edge])
                     fitted = self._fit_ellipses_on_contours([merged_contour])
                     if not fitted:
                         continue
-
                     new_params, _ = fitted[0]
 
-                    # Compute posterior IoU
                     posterior_iou = self._compute_ellipse_contour_iou(
                         new_params, merged_contour
                     )
 
-                    if posterior_iou >= 0.9 * prior_iou:
+                    if posterior_iou >= self._merge_iou_ratio_thr * prior_iou:
                         # Accept the merge
                         assigned_pairs[idx] = (new_params, merged_contour)
                         assigned = True
                         logger.info(
-                            f"  Assigned free edge ({len(free_edge)} pts) to existing ellipse"
+                            f"  * Assigned free edge ({len(free_edge)} pts) to existing ellipse"
                         )
                         break
 
@@ -688,45 +780,54 @@ class EllipseDetector:
                 if new_pairs:
                     assigned_pairs.extend(new_pairs)
                     logger.info(
-                        f"  Created new ellipse from free edge ({len(free_edge)} pts)"
+                        f"  * Created new ellipse from free edge ({len(free_edge)} pts)"
                     )
 
-        logger.info(f"Assignment finished. Total ellipses: {len(assigned_pairs)}")
+        logger.info("")
+        logger.info(
+            f"SUCCESS! Assignment finished. Current # of ellipses: {len(assigned_pairs)}"
+        )
+        logger.info("")
+        logger.info("*" * 50)
         logger.info("")
 
         return assigned_pairs
-    
+
     def _filter_tiny_ellipses(
         self,
         ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-        min_area_ratio: float = 0.2,
     ) -> List[Tuple[tuple, np.ndarray]]:
         """
         Remove really tiny ellipses (likely noise or artifacts).
 
-        An ellipse is considered tiny if its area < min_area_ratio * average_area
-        of all ellipses in the list.
+        An ellipse is considered tiny if its area < min_ellipse_area_ratio_thr * average_area
+        of all ellipses.
         """
+        logger.info("# Filtering out tiny ellipses...")
+
         if not ellipse_contour_pairs:
+            logger.info("")
+            logger.warning("Cannot perform free edge assignment: no ellipses available")
+            logger.info("")
+            logger.info("*" * 50)
+            logger.info("")
             return []
 
-        logger.info("Filtering out tiny ellipses...")
-
-        # Calculate areas
+        # Step 1: Calculate areas of all ellipses
         areas = [np.pi * params[2] * params[3] for params, _ in ellipse_contour_pairs]
 
         if not areas:
             return []
 
         avg_area = np.mean(areas)
-        min_allowed_area = min_area_ratio * avg_area
+        min_allowed_area = self._min_ellipse_area_ratio_thr * avg_area
 
         logger.info(
-            f"Average ellipse area = {avg_area:.1f}px², "
-            f"minimum allowed = {min_allowed_area:.1f}px²"
+            f"  * Average ellipse area={avg_area:.2f} px^2, "
+            f"minimum allowed={min_allowed_area:.2f} px^2"
         )
 
-        # Filter pairs
+        # Step 2: Filter out tiny ellipses
         filtered_pairs = []
         removed_count = 0
 
@@ -738,11 +839,19 @@ class EllipseDetector:
                 removed_count += 1
 
         if removed_count > 0:
-            logger.info(f"Removed {removed_count} tiny ellipses (area < {min_area_ratio:.1%} of average)")
+            logger.info(
+                f"  * Removed {removed_count} tiny ellipses (area < {self._min_ellipse_area_ratio_thr:.2f} of average)"
+            )
+            logger.info("")
         else:
-            logger.info("No tiny ellipses found")
+            logger.info("  * No tiny ellipses found")
+            logger.info("")
 
-        logger.info(f"Remaining ellipses after tiny filter: {len(filtered_pairs)}")
+        logger.info(
+            f"SUCCESS! Finished tiny ellipses filtering. Current # of ellipses: {len(filtered_pairs)}"
+        )
+        logger.info("")
+        logger.info("*" * 50)
         logger.info("")
 
         return filtered_pairs
@@ -754,55 +863,59 @@ class EllipseDetector:
         log_phase_start(
             logger=logger,
             phase_name="Ellipse Detection",
-            description="...",
+            description="Initial fitting + merging + absorption + final filtering",
         )
 
         if edges is None:
-            logger.error("No edges ...")  # TODO
-            raise ValueError("No edges ...")
+            logger.error("No edges provided")
+            raise ValueError("No edges provided")
 
-        # Step 1: Fit initial ellipses
+        # Step 1: Initial ellipse fitting on longest contours
         ellipse_contour_pairs, free_edges = self._fit_initial_ellipses(edges)
 
-        # Step 2: Merge edges with overlaping ellipses TODO
+        # Step 2: Merge ellipses with high overlap
         ellipse_contour_pairs = self._merge_contours_by_ellipse_overlap(
             ellipse_contour_pairs
         )
 
-        # Step 3: Merge edges ... # TODO
+        # Step 3: Merge small nearby ellipses
         ellipse_contour_pairs = self._merge_small_ellipses_by_area_and_distance(
             ellipse_contour_pairs
         )
 
-        # Step 2: Merge edges with overlaping ellipses TODO
+        # Step 4: Merge ellipses with high overlap (again)
         ellipse_contour_pairs = self._merge_contours_by_ellipse_overlap(
             ellipse_contour_pairs
         )
 
-        # Absorb close edges
+        # Step 5: Absorb free edges using annulus coverage test
         ellipse_contour_pairs, free_edges = self._absorb_free_edges_via_annulus(
             ellipse_contour_pairs, free_edges
         )
-        # TODO: merge by overlap
 
-        if self._compute_annulus_coverage_ratio(ellipse_contour_pairs, edges) > 0.98:
-
+        # Step 6: Check if most ellipses have already been found (early stopping)
+        if (
+            self._compute_annulus_coverage_ratio(ellipse_contour_pairs, edges)
+            > self._final_coverage_thr
+        ):
+            # Final cleanup: remove tiny ellipses
             ellipse_contour_pairs = self._filter_tiny_ellipses(ellipse_contour_pairs)
             return ellipse_contour_pairs
 
-        # Step 4: Assign remaining free edges to existing ellipses
+        # Step 7: Assign remaining free edges using distance + IoU validation
         ellipse_contour_pairs = self._assign_free_edges(
             ellipse_contour_pairs, free_edges
         )
 
-        # Step 2: Merge edges with overlaping ellipses TODO
+        # Step 8: Merge ellipses with high overlap (again)
         ellipse_contour_pairs = self._merge_contours_by_ellipse_overlap(
             ellipse_contour_pairs
         )
 
+        # Step 9: Final cleanup: remove tiny ellipses
         ellipse_contour_pairs = self._filter_tiny_ellipses(ellipse_contour_pairs)
 
-        # # Final result
-        # final_ellipses = [params for params, _ in merged_pairs]
+        # Final result
+        final_ellipses = [params for params, _ in ellipse_contour_pairs]
 
-        return ellipse_contour_pairs
+        return final_ellipses
