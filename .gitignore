@@ -221,6 +221,9 @@ __marimo__/
 
 # Project additions
 
+# Notebook with assignment
+notebooks/assignment_module_one.ipynb
+
 # Raw and processed data
 data/
 *.zip
