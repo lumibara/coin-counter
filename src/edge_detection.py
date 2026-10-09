@@ -1,11 +1,11 @@
 """
 Edge Detector - Robust Edge Extraction and Cleaning Module
 
-This class provides a complete pipeline for extracting high-quality, 
+This class provides a complete pipeline for extracting high-quality,
 reliable edges from images, optimized for subsequent ellipse detection.
 
-It combines adaptive edge detection with strict geometric validation 
-and noise reduction to produce clean contours even in challenging 
+It combines adaptive edge detection with strict geometric validation
+and noise reduction to produce clean contours even in challenging
 conditions (noise, partial arcs, broken edges).
 
 Pipeline Steps:
@@ -18,7 +18,7 @@ Pipeline Steps:
        - Curvature coherence analysis (rejects zig-zag noise)
        - Line-likeness rejection via PCA eigenvalue ratio
        - Ellipse fitting quality check (area + ellipticity)
-       
+
     3. Per-contour outlier Segment Pruning
        - Sliding window curvature voting
        - Removes locally noisy segments while preserving valid arcs
@@ -26,8 +26,6 @@ Pipeline Steps:
 Output:
     List[np.ndarray]: each element is a cleaned contour
 """
-
-from typing import Tuple, List, Optional
 
 import cv2
 import numpy as np
@@ -183,7 +181,7 @@ class EdgeDetector:
     @staticmethod
     def _compute_fitted_ellipse_area_and_ellipticity(
         edge_points: np.ndarray,
-    ) -> Tuple[float, float]:
+    ) -> tuple[float, float]:
         """
         Fit an ellipse to the edge using cv2.fitEllipse and compute its area.
         """
@@ -228,12 +226,9 @@ class EdgeDetector:
         )
         if area < self._min_ellipse_area_thr:
             return False
-        if ellipticity > self._max_ellipticity_thr:
-            return False
+        return not ellipticity > self._max_ellipticity_thr
 
-        return True
-
-    def _prune_outlier_segments(self, edge_points: np.ndarray) -> List[np.ndarray]:
+    def _prune_outlier_segments(self, edge_points: np.ndarray) -> list[np.ndarray]:
         """
         Prune outlier segments using sliding-window curvature voting.
 
@@ -285,7 +280,7 @@ class EdgeDetector:
         pt_chunks = np.split(pts, split_indices)
         mask_chunks = np.split(valid_points, split_indices)
 
-        valid_fragments: List[np.ndarray] = []
+        valid_fragments: list[np.ndarray] = []
 
         for chunk, mask in zip(pt_chunks, mask_chunks):
             if len(chunk) >= self._min_fragment_len and mask[0]:
@@ -297,7 +292,7 @@ class EdgeDetector:
 
         return valid_fragments
 
-    def _extract_edges(self, image: np.ndarray) -> List[np.ndarray]:
+    def _extract_edges(self, image: np.ndarray) -> list[np.ndarray]:
         """
         Extract edges using Canny and return full edges.
         """
@@ -320,7 +315,7 @@ class EdgeDetector:
         )
         contours, _ = cv2.findContours(edge_map, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
 
-        extracted_edges: List[np.ndarray] = []
+        extracted_edges: list[np.ndarray] = []
         for contour in contours:
             points = contour.reshape(-1, 2).astype(np.float32)
             if len(points) < self._min_edge_points:
@@ -334,14 +329,14 @@ class EdgeDetector:
 
         return extracted_edges
 
-    def _validate_and_prune_edges(self, edges: List[np.ndarray]) -> List[dict]:
+    def _validate_and_prune_edges(self, edges: list[np.ndarray]) -> list[dict]:
         """
         Perform full validation on every extracted edge and then prune outlier
         segments (those average curvature is a statistical outlier).
         """
         logger.info("Starting edge validation and pruning...")
 
-        valid_edges: List[dict] = []
+        valid_edges: list[dict] = []
 
         for edge in edges:
             # Step 1: Basic validation
@@ -360,7 +355,7 @@ class EdgeDetector:
 
         return valid_edges
 
-    def detect(self, image: Optional[np.ndarray] = None) -> List[np.ndarray]:
+    def detect(self, image: np.ndarray | None = None) -> list[np.ndarray]:
         """
         Main detection pipeline.
         """

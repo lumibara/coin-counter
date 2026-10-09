@@ -1,9 +1,9 @@
 """
 Ellipse Detector - Robust Multi-Ellipse Detection Pipeline
 
-This class implements a complete, high-performance pipeline for detecting 
-one or multiple ellipses from pre-extracted contours. It is designed to 
-handle challenging conditions including noise, partial arcs, overlapping 
+This class implements a complete, high-performance pipeline for detecting
+one or multiple ellipses from pre-extracted contours. It is designed to
+handle challenging conditions including noise, partial arcs, overlapping
 contours, and fragmented edges.
 
 The pipeline combines several robust strategies:
@@ -14,7 +14,7 @@ The pipeline combines several robust strategies:
 
     2. Iterative Pairwise Merging
        - Merges ellipses with significant spatial overlap
-       - Uses two-stage logic: automatic merge for very high overlap, 
+       - Uses two-stage logic: automatic merge for very high overlap,
          and IoU-validated merge for moderate overlap
        - Prioritizes larger ellipses
 
@@ -34,8 +34,6 @@ The pipeline combines several robust strategies:
 Output format:
     List of tuples in skimage EllipseModel format: (xc, yc, a, b, theta)
 """
-
-from typing import List, Tuple
 
 import cv2
 import numpy as np
@@ -89,8 +87,8 @@ class EllipseDetector:
         self._final_coverage_thr = final_coverage_thr
 
     def _fit_ellipses_on_contours(
-        self, contours: List[np.ndarray]
-    ) -> List[Tuple[tuple, np.ndarray]]:
+        self, contours: list[np.ndarray]
+    ) -> list[tuple[tuple, np.ndarray]]:
         """
         Fit ellipses to a list of contours using skimage EllipseModel.
 
@@ -256,8 +254,8 @@ class EllipseDetector:
 
     def _fit_initial_ellipses(
         self,
-        contours: List[np.ndarray],
-    ) -> Tuple[List[Tuple[tuple, np.ndarray]], List[np.ndarray]]:
+        contours: list[np.ndarray],
+    ) -> tuple[list[tuple[tuple, np.ndarray]], list[np.ndarray]]:
         """
         Select the longest of contours and fit ellipses to them using skimage EllipseModel.
         """
@@ -291,8 +289,8 @@ class EllipseDetector:
 
     def _compute_annulus_coverage_ratio(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-        edges: List[np.ndarray],
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+        edges: list[np.ndarray],
     ) -> float:
         """
         Compute global coverage ratio of all edges by the union of all ellipse annuli.
@@ -331,8 +329,8 @@ class EllipseDetector:
 
     def _merge_contours_by_ellipse_overlap(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-    ) -> List[Tuple[tuple, np.ndarray]]:
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+    ) -> list[tuple[tuple, np.ndarray]]:
         """
         Merge ellipses with significant overlap using greedy pairwise merging.
 
@@ -464,8 +462,8 @@ class EllipseDetector:
 
     def _merge_small_ellipses_by_area_and_distance(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-    ) -> List[Tuple[tuple, np.ndarray]]:
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+    ) -> list[tuple[tuple, np.ndarray]]:
         """
         Iteratively merge small ellipses that are spatially close to each other.
 
@@ -590,9 +588,9 @@ class EllipseDetector:
 
     def _absorb_free_edges_via_annulus(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-        free_edges: List[np.ndarray],
-    ) -> Tuple[List[Tuple[tuple, np.ndarray]], List[np.ndarray]]:
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+        free_edges: list[np.ndarray],
+    ) -> tuple[list[tuple[tuple, np.ndarray]], list[np.ndarray]]:
         """
         Absorb free edges into existing ellipses using annulus overlap test.
 
@@ -683,9 +681,9 @@ class EllipseDetector:
 
     def _assign_free_edges(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-        free_edges: List[np.ndarray],
-    ) -> List[Tuple[tuple, np.ndarray]]:
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+        free_edges: list[np.ndarray],
+    ) -> list[tuple[tuple, np.ndarray]]:
         """
         Assign remaining free edges to existing ellipses or create new ones.
 
@@ -795,8 +793,8 @@ class EllipseDetector:
 
     def _filter_tiny_ellipses(
         self,
-        ellipse_contour_pairs: List[Tuple[tuple, np.ndarray]],
-    ) -> List[Tuple[tuple, np.ndarray]]:
+        ellipse_contour_pairs: list[tuple[tuple, np.ndarray]],
+    ) -> list[tuple[tuple, np.ndarray]]:
         """
         Remove really tiny ellipses (likely noise or artifacts).
 
@@ -856,7 +854,7 @@ class EllipseDetector:
 
         return filtered_pairs
 
-    def detect(self, edges: List[np.ndarray] = None) -> List[Tuple]:
+    def detect(self, edges: list[np.ndarray] | None = None) -> list[tuple]:
         """
         Main detection pipeline.
         """

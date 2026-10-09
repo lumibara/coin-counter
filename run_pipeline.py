@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Main entry point for the Coin Counter ellipse detection pipeline.
 
@@ -14,10 +13,10 @@ from pathlib import Path
 
 import cv2
 
-from common.logger import setup_logger, log_phase_start
-from src.image_preprocessor import ImagePreprocessor
+from common.logger import log_phase_start, setup_logger
 from src.edge_detection import EdgeDetector
 from src.ellipse_detection import EllipseDetector
+from src.image_preprocessor import ImagePreprocessor
 
 logger = setup_logger(__name__)
 
@@ -61,7 +60,7 @@ def main():
     preprocessor = ImagePreprocessor()
     filtered_image = preprocessor.preprocess(image)
 
-    #Step 3: Edge Detection
+    # Step 3: Edge Detection
     edge_detector = EdgeDetector()
     edges = edge_detector.detect(filtered_image)
 
