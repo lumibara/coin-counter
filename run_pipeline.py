@@ -1,11 +1,12 @@
 """
 Main entry point for the Coin Counter ellipse detection pipeline.
 
-This script orchestrates the full pipeline:
-1. Image Preprocessing (filtering)
-2. Edge detection
+This script orchestrates:
+1. Noise estimation (sigma, spike density)
+2. Edge denoising, then edge detection
 3. Ellipse detection
-3. Future: Coin classification, etc.
+4. Future: coin classification, total amount
+5. Optional visualization
 """
 
 import argparse
@@ -17,7 +18,7 @@ from common.logger import log_phase_start, setup_logger
 from common.visualization import PipelineVisualizer
 from src.edge_detection import EdgeDetector
 from src.ellipse_detection import EllipseDetector
-from src.image_preprocessor import ImagePreprocessor
+from src.image_denoising import ImageDenoiser
 
 logger = setup_logger(__name__)
 
@@ -45,29 +46,28 @@ def main():
         description="Starting full pipeline for image coin counting.",
     )
 
-    logger.info(f"Starting pipeline with image: {args.image}")
+    logger.info(f"# Starting pipeline with image: {args.image}")
 
     # Step 1: Load image
     image_path = Path(args.image)
     if not image_path.exists():
-        logger.error(f"Image file not found: {image_path}")
+        logger.error(f"ERROR! Image file not found: {image_path}")
         raise FileNotFoundError(f"Image file not found: {image_path}")
 
     image = cv2.imread(image_path)
     if image is None:
-        logger.error(f"Failed to load image (cv2.imread returned None): {image_path}")
+        logger.error(f"ERROR! Failed to load image (cv2.imread returned None): {image_path}")
         raise ValueError(f"Could not read image: {image_path}")
 
-    logger.info("")
-    logger.info(f"SUCCESS! Image loaded successfully: {image_path.name}")
+    logger.info(f"  Image loaded: {image_path.name}")
     logger.info("")
 
-    # Step 2: Image Preprocessing
-    preprocessor = ImagePreprocessor()
-    filtered_image = preprocessor.preprocess(image)
+    # Step 2: Estimate noise parameters (sigma, spike density)
+    denoiser = ImageDenoiser(image)
 
-    # Step 3: Edge Detection
+    # Step 3: Denoise for edges, then detect edges
     edge_detector = EdgeDetector()
+    filtered_image = denoiser.for_edges()
     edges = edge_detector.detect(filtered_image)
 
     # Step 4: Ellipse detection
@@ -90,6 +90,7 @@ def main():
         visualizer.show()
 
     logger.info("SUCCESS! Coin Counter Pipeline finished successfully!")
+    logger.info("")
 
 
 if __name__ == "__main__":

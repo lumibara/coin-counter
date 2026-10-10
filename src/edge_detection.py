@@ -297,6 +297,7 @@ class EdgeDetector:
         Extract edges using Canny and return full edges.
         """
         logger.info("Starting edge extraction...")
+        logger.info("")
 
         # Step 1: Convert to grayscale
         if len(image.shape) == 3:
@@ -361,7 +362,7 @@ class EdgeDetector:
         """
         log_phase_start(
             logger=logger,
-            phase_name="Edge Detection",
+            phase_name="Edge Detection (2/2): Extraction stage",
             description="Adaptive Canny extraction + Per-contour validation & outlier pruning",
         )
 

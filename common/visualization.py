@@ -149,6 +149,8 @@ class PipelineVisualizer:
             description="Building two-row pipeline figure.",
         )
 
+        logger.info("# Starting drawing...")
+
         # Step 1: Prepare overlay images
         edges_overlay = self._draw_edges()
         ellipses_overlay = self._draw_ellipses()
@@ -199,8 +201,10 @@ class PipelineVisualizer:
         # Step 5: Save figure
         save_path = get_outputs_dir() / f"{self._image_name}_visualization.png"
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        logger.info(f"Visualization saved to: {save_path}")
+        logger.info(f"  Saved to: {save_path}")
         logger.info("")
 
-        logger.info("SUCCESS! Visualization finished.")
+        logger.info("SUCCESS! Visualization completed!")
+        logger.info("")
+        logger.info("*" * 50)
         logger.info("")

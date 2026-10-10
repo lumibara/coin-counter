@@ -900,6 +900,10 @@ class EllipseDetector:
             ellipse_contour_pairs = self._filter_tiny_ellipses(ellipse_contour_pairs)
             final_ellipses = [params for params, _ in ellipse_contour_pairs]
 
+            logger.info("SUCCESS! Ellipse detection completed!")
+            logger.info(f"         # of ellipses detected: {len(final_ellipses)}")
+            logger.info("")
+
             return final_ellipses
 
         # Step 7: Assign remaining free edges using distance + IoU validation
@@ -917,5 +921,9 @@ class EllipseDetector:
 
         # Final result
         final_ellipses = [params for params, _ in ellipse_contour_pairs]
+
+        logger.info("SUCCESS! Ellipse detection completed!")
+        logger.info(f"         # of ellipses detected: {len(final_ellipses)}")
+        logger.info("")
 
         return final_ellipses
