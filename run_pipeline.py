@@ -14,6 +14,7 @@ from pathlib import Path
 import cv2
 
 from common.logger import log_phase_start, setup_logger
+from common.visualization import PipelineVisualizer
 from src.edge_detection import EdgeDetector
 from src.ellipse_detection import EllipseDetector
 from src.image_preprocessor import ImagePreprocessor
@@ -30,6 +31,11 @@ def main():
         type=str,
         required=True,
         help="Path to the input image (jpg, png, etc.)",
+    )
+    parser.add_argument(
+        "--visualize",
+        default=True,
+        help="Show and save pipeline visualizations",
     )
     args = parser.parse_args()
 
@@ -71,6 +77,17 @@ def main():
     # TODO:
     # Step 5: Coin classification
     # Step 6: Total amount calculation
+
+    # Step 7: Optional pipeline visualization
+    if args.visualize:
+        visualizer = PipelineVisualizer(
+            original_img=image,
+            denoised_img=filtered_image,
+            edges=edges,
+            ellipses=ellipses,
+            image_name=image_path.stem,
+        )
+        visualizer.show()
 
     logger.info("SUCCESS! Coin Counter Pipeline finished successfully!")
 

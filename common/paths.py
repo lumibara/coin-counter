@@ -25,3 +25,10 @@ def get_logs_dir() -> Path:
 def get_coin_counter_pipeline_log_path() -> Path:
     """Full path to the single log file used by the entire coin-counter pipeline."""
     return get_logs_dir() / "coin_counter_pipeline.log"
+
+
+def get_outputs_dir() -> Path:
+    """Full path to the outputs/ directory at the project root."""
+    outputs_dir = get_project_root() / "outputs"
+    outputs_dir.mkdir(parents=True, exist_ok=True)
+    return outputs_dir

@@ -898,7 +898,9 @@ class EllipseDetector:
         ):
             # Final cleanup: remove tiny ellipses
             ellipse_contour_pairs = self._filter_tiny_ellipses(ellipse_contour_pairs)
-            return ellipse_contour_pairs
+            final_ellipses = [params for params, _ in ellipse_contour_pairs]
+
+            return final_ellipses
 
         # Step 7: Assign remaining free edges using distance + IoU validation
         ellipse_contour_pairs = self._assign_free_edges(
