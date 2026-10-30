@@ -225,7 +225,8 @@ __marimo__/
 notebooks/assignment_module_one.ipynb
 
 # Raw and processed data
-data/
+data/target/
+outputs/
 *.zip
 *.tar.gz
 *.csv
