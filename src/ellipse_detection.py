@@ -203,7 +203,7 @@ class EllipseDetector:
         for fast and robust approximation
         """
         if len(contour) == 0:
-            return np.array([], dtype=np.float64)
+            return np.array([], dtype=np.float64) # type: ignore
 
         xc, yc, a, b, theta = ellipse_params
         a_semi = max(a / 1.0, 1e-6)
@@ -609,7 +609,7 @@ class EllipseDetector:
         )
 
         if not ellipse_contour_pairs:
-            logger("")
+            logger.info("")
             logger.warning("Cannot perform free edge absorption: no ellipses available")
             logger.info("")
             logger.info("*" * 50)
@@ -635,7 +635,7 @@ class EllipseDetector:
 
                 # Calculate what fraction of the free edge lies inside this ellipse's annulus
                 ratio = self._compute_annulus_coverage_ratio(
-                    [(ellipse_params, None)], [free_edge]
+                    [(ellipse_params, None)], [free_edge] # type: ignore
                 )
 
                 if ratio < self._min_annulus_coverage_thr:

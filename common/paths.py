@@ -32,3 +32,35 @@ def get_outputs_dir() -> Path:
     outputs_dir = get_project_root() / "outputs"
     outputs_dir.mkdir(parents=True, exist_ok=True)
     return outputs_dir
+
+
+# ---------------------------------------------------------------------------
+# Data
+# Reference coins under data/.
+# REFERENCE_ORDER is the canonical denomination order used by the classifier.
+# ---------------------------------------------------------------------------
+
+REFERENCE_ORDER = [
+    "1cent",
+    "2cent",
+    "5cent",
+    "10cent",
+    "20cent",
+    "50cent",
+    "1euro",
+    "2euro",
+]
+
+
+def get_templates_dir() -> Path:
+    """Full path to data/refs_soft/, the averaged digit templates."""
+    return get_project_root() / "data" / "refs_soft"
+
+
+def get_template_paths() -> list:
+    """
+    Ordered soft templates, one .npy per denomination.
+    Collected into data/refs_soft/ as <name>.npy.
+    """
+    folder = get_templates_dir()
+    return [folder / f"{name}.npy" for name in REFERENCE_ORDER]

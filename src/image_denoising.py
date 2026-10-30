@@ -25,9 +25,9 @@ class ImageDenoiser:
     def __init__(self, image: np.ndarray):
         self._img = image.copy()
 
-        self._sigma, self._density = self._compute_adaptive_filter_params()
+        self._sigma, self._density = self._compute_adaptive_filter_params()  # type: ignore
 
-    def _compute_adaptive_filter_params(self) -> None:
+    def _compute_adaptive_filter_params(self) -> tuple[float | None]:
         """
         Dynamically estimate Gaussian noise (sigma) and spike noise density.
         """
@@ -55,32 +55,37 @@ class ImageDenoiser:
         spikes = np.abs(img_float - local_mean) > 3.0 * (local_std + 1e-6)
         density = float(spikes.mean())
 
-        logger.info(
-            f"  Gaussian sigma={sigma:.2f}, spike density={density:.2f}"
-        )
+        logger.info(f"  Gaussian sigma={sigma:.2f}, spike density={density:.2f}")
         logger.info("")
 
-        return sigma, density
+        return sigma, density  # type: ignore
 
     @staticmethod
-    def _apply_median_blur(image: np.ndarray, ksize: int) -> np.ndarray:
-        logger.info("# Applying median blur...")
+    def _apply_median_blur(
+        image: np.ndarray, ksize: int, label: str | None = None
+    ) -> np.ndarray:
+        prefix = f"{label}: " if label else ""
+        logger.info(f"# {prefix}Applying median blur...")
 
         filtered = cv2.medianBlur(
             image,
             ksize=ksize,
         )
 
-        logger.info(f"  Median blur completed! (ksize={ksize})")
+        logger.info(f"  {prefix}Median blur completed! (ksize={ksize})")
         logger.info("")
 
         return filtered
 
     @staticmethod
     def _apply_bilateral_filter(
-        image: np.ndarray, sigma_color: float, sigma_space: float
+        image: np.ndarray,
+        sigma_color: float,
+        sigma_space: float,
+        label: str | None = None,
     ) -> np.ndarray:
-        logger.info("# Applying bilateral filter...")
+        prefix = f"{label}: " if label else ""
+        logger.info(f"# {prefix}Applying bilateral filter...")
 
         filtered = cv2.bilateralFilter(
             image,
@@ -90,7 +95,7 @@ class ImageDenoiser:
         )
 
         logger.info(
-            f"  Bilateral filter completed! ("
+            f"  {prefix}Bilateral filter completed! ("
             f"sigma_color={sigma_color:.2f}, "
             f"sigma_space={sigma_space:.2f})"
         )
@@ -99,14 +104,15 @@ class ImageDenoiser:
         return filtered
 
     @staticmethod
-    def _apply_gaussian_blur(image: np.ndarray, ksize: int) -> np.ndarray:
-        logger.info("# Applying Gaussian blur...")
+    def _apply_gaussian_blur(
+        image: np.ndarray, ksize: int, label: str | None = None
+    ) -> np.ndarray:
+        prefix = f"{label}: " if label else ""
+        logger.info(f"# {prefix}Applying Gaussian blur...")
 
-        filtered = cv2.GaussianBlur(
-            image, ksize=(ksize, ksize), sigmaX=0
-        )
+        filtered = cv2.GaussianBlur(image, ksize=(ksize, ksize), sigmaX=0)
 
-        logger.info(f"  Gaussian blur completed! (ksize={ksize})")
+        logger.info(f"  {prefix}Gaussian blur completed! (ksize={ksize})")
         logger.info("")
 
         return filtered
@@ -130,8 +136,8 @@ class ImageDenoiser:
         processed = self._apply_median_blur(processed, ksize=median_ksize)
 
         # Step 2: Bilateral filter
-        bilateral_sigma_color = float(np.clip(self._sigma * 3, 15, 120))
-        bilateral_sigma_space = float(np.clip(self._sigma * 2, 5, 30))
+        bilateral_sigma_color = float(np.clip(self._sigma * 3, 15, 120))  # type: ignore
+        bilateral_sigma_space = float(np.clip(self._sigma * 2, 5, 30))  # type: ignore
         processed = self._apply_bilateral_filter(
             processed,
             sigma_color=bilateral_sigma_color,
@@ -139,9 +145,9 @@ class ImageDenoiser:
         )
 
         # Step 3: Gaussian blur
-        if self._sigma < 5:
+        if self._sigma < 5:  # type: ignore
             gaussian_ksize = 3
-        elif self._sigma < 15:
+        elif self._sigma < 15:  # type: ignore
             gaussian_ksize = 5
         else:
             gaussian_ksize = 7
@@ -151,3 +157,54 @@ class ImageDenoiser:
         logger.info("")
 
         return processed
+
+    def for_classifier(self, crop, label=""):
+        """
+        Light denoise for one classification crop.
+
+        Median 3x3 (spikes) -> mild bilateral from the stored sigma.
+        No Gaussian: the design must survive for phase correlation.
+        """
+        # Step 1: Median — fixed small kernel, spikes only
+        processed = self._apply_median_blur(crop, ksize=3, label=label)
+
+        # Step 2: Bilateral — mild map of sigma
+        sigma_color = float(np.clip(self._sigma * 1.5, 10, 40))  # type: ignore
+        sigma_space = float(np.clip(self._sigma, 3, 8))  # type: ignore
+        processed = self._apply_bilateral_filter(
+            processed,
+            sigma_color=sigma_color,
+            sigma_space=sigma_space,
+            label=label,
+        )
+
+        logger.info("SUCCESS! Image denoising stage completed!")
+        logger.info("")
+
+        return processed
+
+    def clean_crops(self, crops):
+        """
+        Light-denoise each classification crop.
+
+        Second of the three classification stages.
+        """
+        log_phase_start(
+            logger=logger,
+            phase_name="Coin Classification (2/3): Crop denoising",
+            description="Light denoise of ellipse crops before matching.",
+        )
+
+        n = len(crops)
+        logger.info(f"Denoising {len(crops)} crop(s) for classification...")
+        logger.info("")
+
+        cleaned = []
+        for i, crop in enumerate(crops, start=1):
+            h, w = crop.shape[:2]
+            label = f"Crop {i}/{n} ({w}x{h})"
+            cleaned.append(self.for_classifier(crop, label=label))
+
+        logger.info(f"SUCCESS! Denoised {len(cleaned)} crop(s) for classification.")
+        logger.info("")
+        return cleaned

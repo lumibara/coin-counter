@@ -346,7 +346,7 @@ class EdgeDetector:
 
             # Step 2: Prune outlier segments
             clean_fragments = self._prune_outlier_segments(edge)
-            valid_edges.extend(clean_fragments)
+            valid_edges.extend(clean_fragments) # type: ignore
 
         logger.info("")
         logger.info(
@@ -376,4 +376,4 @@ class EdgeDetector:
         # Step 2: Validate + Prune extracted edges
         edges = self._validate_and_prune_edges(edges)
 
-        return edges
+        return edges # type: ignore
