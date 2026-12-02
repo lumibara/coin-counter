@@ -9,7 +9,6 @@ Ellipses are tuples in skimage EllipseModel format: (xc, yc, a, b, theta)
 
 import cv2
 import numpy as np
-from scipy.spatial.distance import jensenshannon
 
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_template_paths
