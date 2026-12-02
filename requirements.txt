@@ -6,3 +6,4 @@ opencv-python
 scikit-image
 numpy
 matplotlib
+pywavelets
