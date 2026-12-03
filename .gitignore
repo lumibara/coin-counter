@@ -222,7 +222,8 @@ __marimo__/
 # Project additions
 
 # Raw and processed data
-data/
+data/target/
+outputs/
 *.zip
 *.tar.gz
 *.csv
