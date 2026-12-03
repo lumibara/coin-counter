@@ -107,12 +107,14 @@ def variation_grid():
     """
     Every (dx, dy, angle, aspect) used in the Normal average.
     """
-    return list(product(
-        axis(DX, DX_MAX_STEP),
-        axis(DY, DY_MAX_STEP),
-        axis(ANGLE, ANGLE_MAX_STEP),
-        1.0 + axis(ASPECT, ASPECT_MAX_STEP),
-    ))
+    return list(
+        product(
+            axis(DX, DX_MAX_STEP),
+            axis(DY, DY_MAX_STEP),
+            axis(ANGLE, ANGLE_MAX_STEP),
+            1.0 + axis(ASPECT, ASPECT_MAX_STEP),
+        )
+    )
 
 
 def average_template(gray):
