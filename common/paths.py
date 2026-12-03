@@ -53,14 +53,25 @@ REFERENCE_ORDER = [
 
 
 def get_templates_dir() -> Path:
-    """Full path to data/refs_soft/, the averaged digit templates."""
-    return get_project_root() / "data" / "refs_soft"
+    """Full path to data/templates/, the averaged digit templates."""
+    return get_project_root() / "data" / "templates"
 
 
 def get_template_paths() -> list:
     """
     Ordered soft templates, one .npy per denomination.
-    Collected into data/refs_soft/ as <name>.npy.
+    Collected into data/templates/ as <name>.npy.
     """
     folder = get_templates_dir()
     return [folder / f"{name}.npy" for name in REFERENCE_ORDER]
+
+
+def get_reference_dir() -> Path:
+    """Full path to data/references/, one photo per denomination."""
+    return get_project_root() / "data" / "references"
+
+
+def get_reference_path(name: str) -> Path:
+    """Photo for one denomination, data/references/<name>.png."""
+    return get_reference_dir() / f"{name}.png"
+
