@@ -2,7 +2,11 @@
 Project paths configuration for the coin-counter project.
 """
 
+from datetime import datetime
 from pathlib import Path
+
+# Process start time. Every module logs to the same file per run.
+_RUN_STARTED = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 
 
 def get_project_root() -> Path:
@@ -23,8 +27,8 @@ def get_logs_dir() -> Path:
 
 
 def get_coin_counter_pipeline_log_path() -> Path:
-    """Full path to the single log file used by the entire coin-counter pipeline."""
-    return get_logs_dir() / "coin_counter_pipeline.log"
+    """Full path to the log file of the current run, named by its start time."""
+    return get_logs_dir() / f"coin_counter_pipeline_{_RUN_STARTED}.log"
 
 
 def get_outputs_dir() -> Path:
@@ -53,14 +57,25 @@ REFERENCE_ORDER = [
 
 
 def get_templates_dir() -> Path:
-    """Full path to data/refs_soft/, the averaged digit templates."""
-    return get_project_root() / "data" / "refs_soft"
+    """Full path to data/templates/, the averaged digit templates."""
+    return get_project_root() / "data" / "templates"
 
 
 def get_template_paths() -> list:
     """
     Ordered soft templates, one .npy per denomination.
-    Collected into data/refs_soft/ as <name>.npy.
+    Collected into data/templates/ as <name>.npy.
     """
     folder = get_templates_dir()
     return [folder / f"{name}.npy" for name in REFERENCE_ORDER]
+
+
+def get_reference_dir() -> Path:
+    """Full path to data/references/, one photo per denomination."""
+    return get_project_root() / "data" / "references"
+
+
+def get_reference_path(name: str) -> Path:
+    """Photo for one denomination, data/references/<name>.png."""
+    return get_reference_dir() / f"{name}.png"
+

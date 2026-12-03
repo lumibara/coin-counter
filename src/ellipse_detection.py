@@ -45,23 +45,11 @@ logger = setup_logger(__name__)
 
 
 class EllipseDetector:
-    def __init__(
-        self,
-        fraction: float = 0.3,
-        ellipse_merge_thr: float = 0.3,
-        ellipse_auto_merge_thr: float = 0.5,
-        area_ratio_thr: float = 0.9,
-        merge_iou_ratio_thr: float = 0.9,
-        max_ellipticity: float = 10.0,
-        ellipse_surface_width: float = 5.0,
-        min_annulus_coverage_thr: float = 0.7,
-        min_ellipse_area_ratio_thr=0.3,
-        final_coverage_thr: float = 0.97,
-    ):
+    def __init__(self):
         """
         Initialize the ellipse detector.
 
-        Args:
+        Fixed thresholds, stored on the instance:
             fraction:                    Fraction of the longest contours to use for initial fitting
             ellipse_merge_thr:           Minimum ellipse overlap ratio to consider two ellipses
                                            as merge candidates
@@ -70,21 +58,21 @@ class EllipseDetector:
             merge_iou_ratio_thr:         Minimum allowed ratio of (posterior IoU / prior IoU)
                                            for a merge acceptance
             max_ellipticity:             Maximum allowed major axis/minor axis ratio
-            ellipse_surface_width_thr:   Width of the annulus around the ellipse surface (in pixels)
-            ellipse_annulus_width:       Width of the annulus (+- distance in pixels) around
-                                           the ellipse surface
-            min_annulus_coverage_thr:
+            ellipse_surface_width:       Width of the annulus around the ellipse surface (in pixels)
+            min_annulus_coverage_thr:    Minimum coverage of a free edge by an annulus for absorption
+            min_ellipse_area_ratio_thr:  Minimum ellipse area as a fraction of the average area
+            final_coverage_thr:          Coverage above which detection stops before free-edge assignment
         """
-        self._fraction = fraction
-        self._ellipse_merge_thr = ellipse_merge_thr
-        self._ellipse_auto_merge_thr = ellipse_auto_merge_thr
-        self._area_ratio_thr = area_ratio_thr
-        self._merge_iou_ratio_thr = merge_iou_ratio_thr
-        self._max_ellipticity = max_ellipticity
-        self._ellipse_surface_width = ellipse_surface_width
-        self._min_annulus_coverage_thr = min_annulus_coverage_thr
-        self._min_ellipse_area_ratio_thr = min_ellipse_area_ratio_thr
-        self._final_coverage_thr = final_coverage_thr
+        self._fraction = 0.3
+        self._ellipse_merge_thr = 0.3
+        self._ellipse_auto_merge_thr = 0.5
+        self._area_ratio_thr = 0.9
+        self._merge_iou_ratio_thr = 0.9
+        self._max_ellipticity = 10.0
+        self._ellipse_surface_width = 5.0
+        self._min_annulus_coverage_thr = 0.7
+        self._min_ellipse_area_ratio_thr = 0.3
+        self._final_coverage_thr = 0.97
 
     def _fit_ellipses_on_contours(
         self, contours: list[np.ndarray]

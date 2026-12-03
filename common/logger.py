@@ -14,7 +14,8 @@ def setup_logger(name: str, level: int = logging.INFO):
 
     Logs go to:
     - Console (stdout)
-    - File: coin-counter/logs/coin_counter_pipeline.log
+    - File: coin-counter/logs/coin_counter_pipeline_<YYYY-MM-DD_HH-MM-SS>.log,
+      one per process
     """
     logger = logging.getLogger(name)
 

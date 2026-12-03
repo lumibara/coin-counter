@@ -36,23 +36,11 @@ logger = setup_logger(__name__)
 
 
 class EdgeDetector:
-    def __init__(
-        self,
-        canny_aperture_size: int = 7,
-        min_edge_points: int = 150,
-        curvature_coherence_thr: float = 0.85,
-        line_pca_ratio_thr: float = 0.015,
-        min_ellipse_area_thr: float = 6000.0,
-        max_ellipticity_thr: float = 3.0,
-        window_size: int = 25,
-        min_fragment_len: int = 20,
-        outlier_percentile: float = 10.0,
-        votes_thr: int = 10,
-    ):
+    def __init__(self):
         """
         Initialize the edge detector.
 
-        Args:
+        Fixed thresholds, stored on the instance:
             canny_aperture_size:          Sobel aperture size for Canny edge detector
             min_edge_points:              Minimum number of points an edge must have to be considered
             curvature_coherence_thr:      Minimum curvature coherence score required
@@ -71,18 +59,18 @@ class EdgeDetector:
             votes_thr:                    Maximum number of bad (outlier) votes a point can receive
                                             and still be considered valid
         """
-        self._canny_aperture_size = canny_aperture_size
-        self._min_edge_points = min_edge_points
-        self._curvature_coherence_thr = curvature_coherence_thr
-        self._line_pca_ratio_thr = line_pca_ratio_thr
-        self._min_ellipse_area_thr = min_ellipse_area_thr
-        self._max_ellipticity_thr = max_ellipticity_thr
+        self._canny_aperture_size = 7
+        self._min_edge_points = 150
+        self._curvature_coherence_thr = 0.85
+        self._line_pca_ratio_thr = 0.015
+        self._min_ellipse_area_thr = 6000.0
+        self._max_ellipticity_thr = 3.0
 
         # Pruning parameters
-        self._window_size = window_size
-        self._min_fragment_len = min_fragment_len
-        self._outlier_percentile = outlier_percentile
-        self._votes_thr = votes_thr
+        self._window_size = 25
+        self._min_fragment_len = 20
+        self._outlier_percentile = 10.0
+        self._votes_thr = 10
 
     def _compute_canny_thresholds(self, gray: np.ndarray) -> tuple[int, int]:
         """
@@ -330,14 +318,14 @@ class EdgeDetector:
 
         return extracted_edges
 
-    def _validate_and_prune_edges(self, edges: list[np.ndarray]) -> list[dict]:
+    def _validate_and_prune_edges(self, edges: list[np.ndarray]) -> list[np.ndarray]:
         """
         Perform full validation on every extracted edge and then prune outlier
         segments (those average curvature is a statistical outlier).
         """
         logger.info("Starting edge validation and pruning...")
 
-        valid_edges: list[dict] = []
+        valid_edges: list[np.ndarray] = []
 
         for edge in edges:
             # Step 1: Basic validation
@@ -346,7 +334,7 @@ class EdgeDetector:
 
             # Step 2: Prune outlier segments
             clean_fragments = self._prune_outlier_segments(edge)
-            valid_edges.extend(clean_fragments) # type: ignore
+            valid_edges.extend(clean_fragments)
 
         logger.info("")
         logger.info(
@@ -376,4 +364,4 @@ class EdgeDetector:
         # Step 2: Validate + Prune extracted edges
         edges = self._validate_and_prune_edges(edges)
 
-        return edges # type: ignore
+        return edges

@@ -1,63 +1,207 @@
-# Coin Detection, Classification, and Counting
+# Coin counter
 
-**Computer Vision Pipeline for Euro Coin Recognition**
+Find the euro coins in a photo, name each one, and print the total in euros.
 
-Infrastructure for automatically detecting, classifying, and valuing coins in photographs using only classical computer vision techniques (OpenCV, NumPy). No deep learning or neural networks are used.
+The pipeline uses only classical computer vision (OpenCV, scikit-image, NumPy) and no learned models. Every threshold is either measured from the image or fixed in code, so a decision can always be traced to a number.
 
-## Project structure
+## Installation
 
-```
-coin-counter/
-├── data/
-│   ├── reference/                    # Single-coin reference images (labeled by filename)
-│   └── target/                       # Images to process (multiple coins)
-├── common/                           # Shared utilities
-│   ├── logger.py                     # Structured logging setup
-│   └── paths.py                      # Project-root-relative path helpers
-├── src/                              # Core pipeline modules
-│   ├── image_preprocessor.py         # Adaptive denoising: median, bilateral & Gaussian blur
-│   ├── edge_detection.py             # Adaptive Canny + per-contour validation & outlier pruning
-│   └── ellipse_detection.py          # Multi-ellipse detection: fitting, merging & edge absorption
-├── notebooks/                        # Exploratory / R&D notebooks
-├── tests/
-│   ├── integration/                  # End-to-end pipeline tests
-│   └── unit/                         # Per-module unit tests
-├── logs/                             # Runtime logs (auto-created)
-├── run_pipeline.py                   # Main pipeline entry point
-├── README.md
-└── requirements.txt
-```
+This project uses a conda environment named `coin-counter`:
 
-## Environment setup
-
-This project uses a conda environment named `coin-counter`.
-
-**Create and activate:**
 ```bash
 conda create -n coin-counter python=3.12
 conda activate coin-counter
 pip install -r requirements.txt
 ```
 
-**On subsequent sessions:**
-```bash
-conda activate coin-counter
-```
-
-## Running the pipeline
-
-Run the pipeline on a single image by passing the path via `--image`:
+## Quickstart
 
 ```bash
 python run_pipeline.py --image data/target/image_1.jpg
 ```
 
-The path can be relative to the project root or absolute.
+The log ends with the detected total:
 
-**What happens:**
-1. **Image loading** — reads and validates the input file
-2. **Preprocessing** — adaptive denoising with parameters estimated from image content (Gaussian noise sigma via wavelet, spike density via local outlier detection); applies median blur → bilateral filter → Gaussian blur
-3. **Edge detection** — adaptive Canny (thresholds derived via Otsu on gradient magnitude), followed by per-contour filtering (curvature coherence, PCA line-likeness, ellipse fit quality) and outlier segment pruning
-4. **Ellipse detection** — fits ellipses (`skimage.EllipseModel`) to the longest contours, then iterative pairwise merging by overlap and center distance, free-edge absorption via annulus coverage test, and final tiny-ellipse filtering
+```
+# Total amount: 0.23 euro
+```
 
-Pipeline logs are written to `logs/coin_counter_pipeline.log`.
+## Command-line tools
+
+### `run_pipeline`
+
+Count the coins in one image. It estimates the noise, denoises, extracts and
+cleans the edges, fits one ellipse per coin, classifies each coin against the
+templates in `data/templates/`, and logs the sum. Optional figures are written to
+`outputs/`.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--image` | path | **required** | Input photo (`.jpg`, `.png`, or anything else `cv2.imread` reads). Relative to the working directory, or absolute. |
+| `--visualization` | flag | — | Save `outputs/<stem>_visualization.png`, which shows the original image, the denoised image, the cleaned edges, the fitted ellipses, and every warped coin with its label. |
+| `--matches` | flag | — | Save `outputs/<stem>_matches.png`, with one row per coin: the warped crop, its edges, the inner/outer HSV histograms of the colour gate, and the correlation over the angle grid for every template. Start here when a coin is misclassified. |
+
+`<stem>` is the input file name without its extension. Figures are saved to
+`outputs/` and never shown in a window, so the pipeline also runs headless. The
+`outputs/` directory is created if it does not exist.
+
+> **Logs.** Each run writes to stdout and to its own file,
+> `logs/coin_counter_pipeline_<YYYY-MM-DD_HH-MM-SS>.log`, named after the time
+> the process started. Each line has the form
+> `HH:MM:SS | LEVEL | module | message`, and a banner marks the start of each
+> phase.
+
+```bash
+# Count only
+python run_pipeline.py --image data/target/image_1.jpg
+
+# Count and save both figures
+python run_pipeline.py --image data/target/image_1.jpg --visualization --matches
+```
+
+### `generate_templates`
+
+Rebuild the soft templates from the reference photos. Run this only after
+changing a reference photo. The committed templates are ready to use.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--input` | directory | `data/references` | One single-coin photo per denomination, named `<denomination>.png` (`1cent` … `2euro`). |
+| `--output` | directory | `data/templates` | Destination for `<denomination>.npy` (used by the classifier) and `<denomination>.png` (preview). |
+
+```bash
+python data/generate_templates.py
+```
+
+## Pipeline
+
+| | Stage | Module | Output |
+| --- | --- | --- | --- |
+| **1** | Denoising | `src/image_denoising.py` | denoised image |
+| **2** | Edge detection | `src/edge_detection.py` | cleaned contours |
+| **3** | Ellipse detection | `src/ellipse_detection.py` | `(xc, yc, a, b, theta)` per coin |
+| **4** | Classification | `src/coin_classification.py` | denomination per coin |
+
+The thresholds below are the defaults in each class's `__init__`.
+
+### 1. Denoising
+
+Two noise parameters are measured once and drive every filter:
+
+- **sigma**, the level of Gaussian noise: the Donoho–Johnstone estimator,
+  `MAD(HH wavelet subband) / 0.6745`;
+- **density**, the fraction of spike pixels: pixels more than 3 local standard
+  deviations from their neighbourhood mean.
+
+Each later stage needs a different amount of smoothing, so each gets its own
+chain:
+
+| Chain | Steps | Used by |
+| --- | --- | --- |
+| `for_edges()` | median (3–9, from density) → bilateral (scaled by sigma) → Gaussian (3/5/7) | Edge detection. Only the coin rim should survive. |
+| `clean_crops()` | median 3×3 → mild bilateral | Classification. The engraving must stay sharp. |
+
+### 2. Edge detection
+
+Canny thresholds are set per image: Otsu splits the Sobel gradient magnitude,
+and the low threshold is half the high one. Fixed thresholds fail when the
+photos vary in brightness.
+
+Each contour must pass four checks before it counts as a candidate rim:
+
+| Check | Rule | Rejects |
+| --- | --- | --- |
+| Length | ≥ 150 points | short fragments |
+| Curvature coherence | mean `chord / arc` over 10-point segments ≥ 0.85 | zig-zag noise |
+| Line-likeness | PCA eigenvalue ratio (min / max) ≥ 0.015 | straight edges |
+| Ellipse fit | area ≥ 6000 px², major / minor < 3 | tiny or degenerate fits |
+
+The contours that pass are then pruned. A 25-point window slides along each
+contour and computes curvature coherence. Windows in either outer 10th
+percentile vote against the points they cover. A point with more than 10
+votes is dropped, and the remaining runs shorter than 20 points are discarded.
+
+### 3. Ellipse detection
+
+A custom detector that fits a few coin-sized ellipses to the cleaned contours.
+
+1. **Initial fit.** Fit `EllipseModel` to the longest 30 % of contours and drop
+   fits with an axis ratio above 10. The other contours are kept as free edges.
+2. **Merge by overlap.** Overlap = intersection(ellipse 1, ellipse 2) / smaller ellipse area. Pairs above 0.5
+   merge automatically. Pairs between 0.3 and 0.5 merge only if the refit keeps
+   at least 0.9 of the prior IoU, where IoU is the share of points within 5 px
+   of the ellipse. Larger ellipses go first, and the loop repeats until nothing
+   merges.
+3. **Cluster small ellipses.** Ellipses smaller than 0.9 of the largest area
+   merge when their centres are closer than its major axis, with the same IoU
+   test.
+4. **Absorb free edges.** An edge with ≥ 70 % of its points in an ellipse's 5 px
+   annulus joins the ellipse with the best coverage, which is then refit.
+5. **Assign and clean up.** Stop if the annuli already cover 97 % of the edge
+   points. Otherwise each remaining edge joins the nearest ellipse that passes
+   the IoU test, or else becomes a new ellipse. Last, ellipses smaller than 0.3
+   of the mean area are removed.
+
+### 4. Classification
+
+1. **Crop** the bounding box of each ellipse from the raw image. Pixels in the
+   intersection with other ellipses are zeroed so that neighbouring coins do not
+   leak in.
+2. **Denoise** each crop with `clean_crops()`: median 3×3 → mild bilateral (see
+   [Denoising](#1-denoising)).
+3. **Warp** the ellipse to a 100×100 circle and mask the corners.
+4. **Colour gate.** Compare the hue and saturation peaks of the inner disk
+   (0.7 r) with those of the rim annulus (0.85–0.95 r). If either gap is above
+   23, the coin is bimetallic, so only `1euro` and `2euro` are tested.
+   Otherwise only the six cent coins are tested.
+5. **Match.** Correlate the query's magnitude map with each eligible template
+   at 72 angles (5° steps). Refine the peak angle with a parabola and rescore
+   there. The template with the highest score is the answer.
+
+**Representation.** The classifier matches the Sobel magnitude, scaled by the
+interior standard deviation and passed through a sigmoid centred on the interior
+median. In the resulting `[0, 1]` map the engraving is bright and flat metal is
+dark.
+
+**Soft templates.** A detected ellipse is never exact: the centre can shift,
+the eccentricity can be slightly off, and some rotation remains. Each template
+is therefore an average of its reference's magnitude map over shifts of ±5 px,
+rotations of ±2.5° and aspect changes of ±0.1, weighted by a Normal with these
+ranges as 3σ, so the strokes survive as soft ridges.
+
+## Tests
+
+```bash
+pytest tests/unit           # per-module tests
+pytest tests/integration    # end to end, on synthetic disks and the reference photos
+pytest                      # everything
+```
+
+## Project structure
+
+```
+coin-counter/
+├── data/
+│   ├── references/                   # Single-coin reference photos, one per denomination
+│   ├── templates/                    # Averaged magnitude maps, one .npy per denomination
+│   ├── target/                       # Images to process (multiple coins)
+│   └── generate_templates.py         # Build the templates from the reference photos
+├── common/                           # Shared utilities
+│   ├── logger.py                     # Structured logging setup
+│   ├── paths.py                      # Project-root-relative path helpers
+│   └── visualization.py              # Pipeline figure and per-coin match figure
+├── src/                              # Core pipeline modules
+│   ├── image_denoising.py            # Adaptive denoising: median, bilateral & Gaussian blur
+│   ├── edge_detection.py             # Adaptive Canny + per-contour validation & outlier pruning
+│   ├── ellipse_detection.py          # Multi-ellipse detection: fitting, merging & edge absorption
+│   └── coin_classification.py        # Warp to a circle and match magnitude maps to the templates
+├── tests/
+│   ├── integration/                  # End-to-end pipeline tests
+│   └── unit/                         # Per-module unit tests
+├── logs/                             # Runtime logs (auto-created)
+├── outputs/                          # Saved figures (auto-created)
+├── run_pipeline.py                   # Main pipeline entry point
+├── pytest.ini                        # Test discovery and import path
+├── README.md
+└── requirements.txt
+```
