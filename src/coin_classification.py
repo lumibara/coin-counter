@@ -1,10 +1,20 @@
 """
-Coin Classification - Classify detected ellipses into coin denominations.
+Coin Classification - Assign a denomination to each detected ellipse.
 
-Receives the original image and a list of detected ellipses, then assigns
-each ellipse a coin type (or rejects it).
+Pipeline:
 
-Ellipses are tuples in skimage EllipseModel format: (xc, yc, a, b, theta)
+    1. Crop
+       One axis-aligned patch per ellipse. Pixels inside any other ellipse
+       are masked out.
+
+    2. Warp
+       The ellipse becomes a circle of a fixed size.
+
+    3. Match
+       A large hue or saturation gap keeps only the bimetallic templates.
+       The gradient pattern is then correlated against the soft templates.
+
+Ellipses are (xc, yc, a, b, theta).
 """
 
 import cv2
@@ -15,20 +25,17 @@ from common.paths import get_template_paths
 
 logger = setup_logger(__name__)
 
+_EURO = {"1euro", "2euro"}
 
-def _extract_crop(image, ellipse):
+
+def _extract_crop(
+    image: np.ndarray, ellipse: tuple
+) -> tuple[np.ndarray, tuple, tuple[int, int]] | None:
     """
-    Cut the axis-aligned patch that bounds one ellipse, plus a few pixels
-    of padding so a later warp does not sample off the edge.
+    Cut the axis-aligned patch that bounds one ellipse.
 
-    Args:
-        image:   BGR image
-        ellipse: (xc, yc, a, b, theta)
-        pad:     extra pixels around the ellipse bounds
-
-    Returns:
-        (crop, local_ellipse) or None if the ellipse falls outside the image.
-        local_ellipse is (xc, yc, a, b, theta) in crop coordinates.
+    Returns (crop, local_ellipse, origin), or None when the ellipse
+    falls outside the image. local_ellipse is in crop coordinates.
     """
     xc, yc, a, b, theta = ellipse
     cos_t = np.cos(theta)
@@ -62,10 +69,15 @@ def _extract_crop(image, ellipse):
     return crop, local_ellipse, (x0, y0)
 
 
-def _mask_overlaps(crop, origin, ellipse, others):
+def _mask_overlaps(
+    crop: np.ndarray,
+    origin: tuple[int, int],
+    ellipse: tuple,
+    others: list[tuple],
+) -> np.ndarray:
     """
     Zero pixels of this crop that fall inside any other ellipse.
-    origin is (x0, y0) of the crop in the original image.
+    origin is the crop's top-left corner in the original image.
     """
     x0, y0 = origin
     mask = np.full(crop.shape[:2], 255, np.uint8)
@@ -81,14 +93,13 @@ def _mask_overlaps(crop, origin, ellipse, others):
     return cv2.bitwise_and(crop, crop, mask=mask)
 
 
-def extract_crops(image, ellipses):
+def extract_crops(
+    image: np.ndarray, ellipses: list[tuple]
+) -> tuple[list[np.ndarray], list[tuple]]:
     """
-    Cut one patch per ellipse. Ellipses that fall outside the image are skipped.
+    Cut one patch per ellipse. Ellipses outside the image are skipped.
 
-    Returns crops and the same ellipses expressed in crop coordinates,
-    so a later warp does not need the original image frame.
-
-    First of the three classification stages.
+    Returns the crops and the same ellipses in crop coordinates.
     """
     log_phase_start(
         logger=logger,
@@ -120,18 +131,52 @@ def extract_crops(image, ellipses):
 
 
 class CoinClassifier:
-    def __init__(self, size=100):
+    def __init__(self, size: int = 100):
+        """
+        Initialize the classifier.
+
+        Args:
+            size:                       Side of the warped coin, in pixels.
+                                          Templates are resized to this square.
+
+        Fixed thresholds, stored on the instance:
+            angle_step:                 Rotation grid, in degrees. One sample per step
+                                          over a full turn.
+            inner_frac:                 Radius of the inner disk, as a fraction of the
+                                          coin radius. Its hue and saturation are compared
+                                          with the rim.
+            annulus_inner:              Inner radius of the rim annulus, same fraction.
+                                          The disk and the annulus do not overlap.
+            annulus_outer:              Outer radius of the rim annulus.
+            pattern_frac:               Disk that sets the scale and the median of the
+                                          gradient sigmoid.
+            warp_fill:                  The fitted ellipse is larger than the metal, so
+                                          each axis is scaled by this fraction. Correlation
+                                          uses the same fraction of the canvas radius.
+            gap_thr:                    Peak gap, on hue or on saturation, above which
+                                          only the 1euro and 2euro templates are scored.
+            hist_bins:                  Bins in each of the H, S and V histograms.
+            hist_blur:                  Odd Gaussian kernel applied to a region before
+                                          its histogram.
+            sigmoid_steepness:          Slope of the logistic map on the scaled gradient.
+        """
         self._size = size
-        self._angles = tuple(range(0, 360, 5))
+        self._angle_step = 5
+        self._angles = tuple(range(0, 360, self._angle_step))
         self._inner_frac = 0.7
         self._annulus_inner = 0.85
         self._annulus_outer = 0.95
+        self._pattern_frac = 0.9
+        self._warp_fill = 0.95
+        self._gap_thr = 23.0
+        self._hist_bins = 32
+        self._hist_blur = 21
+        self._sigmoid_steepness = 4.0
         self._templates = self._load_templates()
 
-    def _load_templates(self):
+    def _load_templates(self) -> list[tuple[str, np.ndarray]]:
         """
-        Soft digit templates, kept exactly as saved.
-        Never passed through the sigmoid.
+        Soft digit templates, kept as saved. Not passed through the sigmoid.
         """
         templates = []
         for path in get_template_paths():
@@ -140,14 +185,18 @@ class CoinClassifier:
                 continue
             template = np.load(path).astype(np.float32)
             if template.shape[0] != self._size or template.shape[1] != self._size:
-                template = cv2.resize(template, (self._size, self._size), interpolation=cv2.INTER_AREA)
+                template = cv2.resize(
+                    template,
+                    (self._size, self._size),
+                    interpolation=cv2.INTER_AREA,
+                )
             templates.append((path.stem, template))
             logger.info(f"  Loaded soft template: {path.stem}")
         logger.info(f"  {len(templates)} soft template(s) ready.")
         logger.info("")
         return templates
 
-    def _warp(self, crop, ellipse):
+    def _warp(self, crop: np.ndarray, ellipse: tuple) -> np.ndarray:
         """
         Warp one crop so its ellipse becomes a circle of the canonical size.
 
@@ -157,13 +206,12 @@ class CoinClassifier:
         radius = self._size / 2.0
         cos_t = np.cos(theta)
         sin_t = np.sin(theta)
-        # Ellipse is a little larger than the metal. Scale so the coin
-        # fills the canvas and the 0.95 ring sits inside the edge.
-        scale_x = radius / max(0.95 * a, 1.0)
-        scale_y = radius / max(0.95 * b, 1.0)
+        # The fitted ellipse is a little larger than the metal.
+        scale_x = radius / max(self._warp_fill * a, 1.0)
+        scale_y = radius / max(self._warp_fill * b, 1.0)
 
-        # Step 1: Affine map, ellipse -> circle
-        M = np.array(
+        # Step 1: Affine map, ellipse to circle
+        transform = np.array(
             [
                 [
                     scale_x * cos_t,
@@ -180,221 +228,226 @@ class CoinClassifier:
         )
         warped = cv2.warpAffine(
             crop,
-            M,
+            transform,
             (self._size, self._size),
             flags=cv2.INTER_LINEAR,
             borderMode=cv2.BORDER_CONSTANT,
             borderValue=(0, 0, 0),
         )
 
-        # Step 2: Mask to the circle so crop corners stay out
+        # Step 2: Mask to the circle so the crop corners stay out
         mask = np.zeros((self._size, self._size), np.uint8)
-        cv2.circle(
-            mask, (self._size // 2, self._size // 2), self._size // 2, 255, -1
-        )
-        warped = cv2.bitwise_and(warped, warped, mask=mask)
+        cv2.circle(mask, (self._size // 2, self._size // 2), self._size // 2, 255, -1)
+        
+        return cv2.bitwise_and(warped, warped, mask=mask)
 
-        return warped
-
-    def _rotate(self, image, angle):
+    def _rotate(self, image: np.ndarray, angle: float) -> np.ndarray:
         """
         Rotate a centered coin by angle degrees.
         """
         center = (self._size / 2.0, self._size / 2.0)
-        M = cv2.getRotationMatrix2D(center, angle, 1.0)
-        return cv2.warpAffine(image, M, (self._size, self._size))
+        transform = cv2.getRotationMatrix2D(center, angle, 1.0)
 
-    def _magnitude_map(self, gray):
+        return cv2.warpAffine(image, transform, (self._size, self._size))
+
+    def _magnitude_map(self, gray: np.ndarray) -> np.ndarray:
         """
-        Weighted pattern in [0, 1].
-
-        Interior (0.9 of the radius) sets the scale and the Normal
-        transform. Everything outside that range is clipped.
+        Gradient magnitude in [0, 1], scaled on the interior and passed through a sigmoid.
         """
         gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-        mag = np.sqrt(gx * gx + gy * gy)
+        magnitude = np.sqrt(gx * gx + gy * gy)
 
-        # Step 1: Scale by the interior std
-        h, w = mag.shape
-        yy, xx = np.indices(mag.shape)
-        r = np.sqrt((yy - h / 2.0) ** 2 + (xx - w / 2.0) ** 2)
-        interior = r <= 0.9 * (min(h, w) / 2.0)
-        scale = float(np.std(mag[interior])) + 1e-8
-        x = mag / scale
+        # Step 1: Scale by the interior standard deviation
+        h, w = magnitude.shape
+        yy, xx = np.indices(magnitude.shape)
+        radius = np.sqrt((yy - h / 2.0) ** 2 + (xx - w / 2.0) ** 2)
+        interior = radius <= self._pattern_frac * (min(h, w) / 2.0)
+        scale = float(np.std(magnitude[interior])) + 1e-8
+        scaled = magnitude / scale
 
-        # Step 2: Sigmoid around the interior median.
-        # Below it falls toward 0, above it rises toward 1.
-        center = float(np.median(x[interior]))
-        steepness = 4.0
-        mag = 1.0 / (1.0 + np.exp(-steepness * (x - center)))
+        # Step 2: Sigmoid around the interior median
+        center = float(np.median(scaled[interior]))
+        mapped = 1.0 / (1.0 + np.exp(-self._sigmoid_steepness * (scaled - center)))
 
-        return mag.astype(np.float32)
+        return mapped.astype(np.float32)
 
-    def _region_histograms(self, warped):
+    def _hsv_histograms(self, hsv: np.ndarray, mask: np.ndarray) -> np.ndarray:
         """
-        Channel histograms of two regions of the warped coin.
-
-        Inner: circle of radius _inner_frac * size/2
-        Outer: annulus from _annulus_inner to _annulus_outer
-
-        Returns (inner, outer), each a (3, bins) array in BGR order.
+        Normalized H, S, V histograms of one masked region.
+        The region is filled with its mean colour and blurred first.
         """
-        gray_shape = warped.shape[:2]
-        yy, xx = np.indices(gray_shape)
-        c = self._size / 2.0
-        r = np.sqrt((yy - c) ** 2 + (xx - c) ** 2)
-        radius = c
-        inner_mask = r <= self._inner_frac * radius
-        outer_mask = (r >= self._annulus_inner * radius) & (r <= self._annulus_outer * radius)
+        region = hsv.copy()
+        if np.any(mask):
+            region[~mask] = hsv[mask].mean(axis=0)
+            blur = self._hist_blur
+            region = cv2.GaussianBlur(region, (blur, blur), 0)
 
-        bins = 32
+        bins = self._hist_bins
+        histograms = np.zeros((3, bins), np.float32)
+        ranges = ((0, 180), (0, 256), (0, 256))
 
-        # HSV on the same separately blurred regions
+        for channel, (low, high) in enumerate(ranges):
+            values = region[:, :, channel][mask]
+            if values.size == 0:
+                continue
+            hist, _ = np.histogram(values, bins=bins, range=(low, high))
+            histograms[channel] = hist / (float(hist.sum()) + 1e-8)
+        
+        return histograms
+
+    def _region_histograms(self, warped: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Inner-circle and rim histograms, each (3, bins) in H, S, V order.
+        """
+        yy, xx = np.indices(warped.shape[:2])
+        center = self._size / 2.0
+        radius = np.sqrt((yy - center) ** 2 + (xx - center) ** 2)
+        inner = radius <= self._inner_frac * center
+        outer = (radius >= self._annulus_inner * center) & (
+            radius <= self._annulus_outer * center
+        )
+
         hsv = cv2.cvtColor(warped, cv2.COLOR_BGR2HSV)
 
-        def blur_region_hsv(mask, ksize=21):
-            region = hsv.copy()
-            if not np.any(mask):
-                return region
-            mean_color = hsv[mask].mean(axis=0)
-            region[~mask] = mean_color
-            return cv2.GaussianBlur(region, (ksize, ksize), 0)
+        return self._hsv_histograms(hsv, inner), self._hsv_histograms(hsv, outer)
 
-        def hists_hsv(mask):
-            blurred = blur_region_hsv(mask)
-            out = np.zeros((3, bins), np.float32)
-            ranges = ((0, 180), (0, 256), (0, 256))  # H, S, V
-            for ch, (lo, hi) in enumerate(ranges):
-                values = blurred[:, :, ch][mask]
-                if values.size == 0:
-                    continue
-                hist, _ = np.histogram(values, bins=bins, range=(lo, hi))
-                total = float(hist.sum()) + 1e-8
-                out[ch] = hist / total
-            return out
-
-        return hists_hsv(inner_mask), hists_hsv(outer_mask)
-
-    def _hue_saturation_gap(self, hist_inner_hsv, hist_outer_hsv):
+    def _hue_saturation_gap(
+        self, hist_inner: np.ndarray, hist_outer: np.ndarray
+    ) -> tuple[float, float]:
         """
-        Difference of the S-channel peaks, inner circle minus rim.
+        Peak difference, inner circle minus rim, for hue and for saturation.
         """
-        bins = hist_inner_hsv.shape[1]
+        bins = hist_inner.shape[1]
         centers = np.linspace(0, 256, bins, endpoint=False) + 128.0 / bins
 
-        h_inner = centers[int(np.argmax(hist_inner_hsv[0]))]
-        h_outer = centers[int(np.argmax(hist_outer_hsv[0]))]
+        hue_inner = centers[int(np.argmax(hist_inner[0]))]
+        hue_outer = centers[int(np.argmax(hist_outer[0]))]
+        sat_inner = centers[int(np.argmax(hist_inner[1]))]
+        sat_outer = centers[int(np.argmax(hist_outer[1]))]
 
-        s_inner = centers[int(np.argmax(hist_inner_hsv[1]))]
-        s_outer = centers[int(np.argmax(hist_outer_hsv[1]))]
+        return float(hue_inner - hue_outer), float(sat_inner - sat_outer)
 
-        return float(h_inner - h_outer), float(s_inner - s_outer)
-
-    def _interior_mask(self):
+    def _interior_mask(self) -> np.ndarray:
         """
-        Disk of 0.95 of the radius. The outer rim is excluded.
+        Disk covering the coin face. The outer rim is excluded.
         """
         yy, xx = np.indices((self._size, self._size))
-        c = self._size / 2.0
-        r = np.sqrt((yy - c) ** 2 + (xx - c) ** 2)
-        return (r <= 0.95 * c).astype(np.float32)
+        center = self._size / 2.0
+        radius = np.sqrt((yy - center) ** 2 + (xx - center) ** 2)
 
-    def _correlate(self, target, template):
+        return (radius <= self._warp_fill * center).astype(np.float32)
+
+    def _correlate(self, target: np.ndarray, template: np.ndarray) -> float:
         """
         Normalized cross-correlation on the interior.
         template is the raw soft map, in [0, 1].
         """
         region = self._interior_mask() > 0
-        t = target[region].astype(np.float64)
-        s = template[region].astype(np.float64)
-        t -= t.mean()
-        s -= s.mean()
-        denom = np.sqrt((t * t).sum() * (s * s).sum()) + 1e-8
-        return abs(float((t * s).sum() / denom))
+        query = target[region].astype(np.float64)
+        reference = template[region].astype(np.float64)
+        query -= query.mean()
+        reference -= reference.mean()
+        denom = np.sqrt((query * query).sum() * (reference * reference).sum()) + 1e-8
+        
+        return abs(float((query * reference).sum() / denom))
 
-    def _refine_angle(self, angles, scores):
+    def _refine_angle(self, angles: tuple[int, ...], scores: list[float]) -> float:
         """
         Parabola through the peak and its two neighbours.
-        Returns the vertex angle. The caller rescores there.
+        Returns the vertex angle.
         """
-        i = int(np.argmax(scores))
-        if i == 0 or i == len(scores) - 1:
-            return angles[i]
-        y0, y1, y2 = scores[i - 1], scores[i], scores[i + 1]
+        peak = int(np.argmax(scores))
+        if peak == 0 or peak == len(scores) - 1:
+            return float(angles[peak])
+        
+        y0, y1, y2 = scores[peak - 1], scores[peak], scores[peak + 1]
         denom = y0 - 2.0 * y1 + y2
         if denom == 0.0:
-            return angles[i]
+            return float(angles[peak])
+        
         delta = 0.5 * (y0 - y2) / denom
         step = angles[1] - angles[0]
-        return angles[i] + delta * step
 
-    def _match(self, crop, ellipse, warped, only_euro=False):
-        """
-        Rotate each reference through 72 angles and score it against
-        the query gradient field.
+        return float(angles[peak] + delta * step)
 
-        Returns the best name/score and a score per reference.
+    def _match(self, warped: np.ndarray, only_euro: bool = False):
         """
-        gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
-        target = self._magnitude_map(gray)
+        Score every template over the angle grid, then rescore at the refined angle.
+
+        only_euro keeps the bimetallic templates and skips the rest.
+        Returns the best name and score, the per-template detail, and the query map.
+        """
+        target = self._magnitude_map(cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY))
         best_name, best_score = None, -1.0
         names, scores, angle_scores, best_angles, aligned_refs = [], [], [], [], []
 
-        templates = {name: template for name, template in self._templates}
-        euro = {"1euro", "2euro"}
-        for name, _ in self._templates:
-            if only_euro and name not in euro:
+        for name, template in self._templates:
+            # The two groups are disjoint: a gap selects 1euro and 2euro, otherwise the rest.
+            if only_euro and name not in _EURO:
                 continue
-            if only_euro is False and name in euro:
+            if not only_euro and name in _EURO:
                 continue
-            template = templates.get(name)
-            if template is None:
-                continue
-            # template = self._magnitude_map(template)
-            per_angle = []
-            for angle in self._angles:
-                rotated = self._rotate(template, angle)
-                per_angle.append(self._correlate(target, rotated))
 
-            ref_best = max(per_angle) if per_angle else 0.0
-            best_angle = round(self._refine_angle(self._angles, per_angle), 2) if per_angle else 0
-
-            template_aligned = self._rotate(template, best_angle)
-            ref_best = self._correlate(target, template_aligned)
-
-            target_filtered = target * template_aligned
+            per_angle = [
+                self._correlate(target, self._rotate(template, angle))
+                for angle in self._angles
+            ]
+            best_angle = round(self._refine_angle(self._angles, per_angle), 2)
+            aligned = self._rotate(template, best_angle)
+            score = self._correlate(target, aligned)
 
             names.append(name)
-            scores.append(ref_best)
+            scores.append(score)
             angle_scores.append(per_angle)
             best_angles.append(best_angle)
-            aligned_refs.append(target_filtered)
-            logger.info(f"    {name}: peak={ref_best:.3f} @ {best_angle} deg")
-            if ref_best > best_score:
-                best_name, best_score = name, ref_best
+            aligned_refs.append(target * aligned)
+            logger.info(f"    {name}: peak={score:.3f} @ {best_angle} deg")
+            if score > best_score:
+                best_name, best_score = name, score
 
-        return best_name, best_score, names, scores, angle_scores, best_angles, aligned_refs
+        return (
+            best_name,
+            best_score,
+            names,
+            scores,
+            angle_scores,
+            best_angles,
+            aligned_refs,
+            target,
+        )
 
-    def _classify_one(self, crop, ellipse):
+    def _classify_one(self, crop: np.ndarray, ellipse: tuple) -> dict:
         """
-        Classification pipeline for a single coin.
+        Warp one coin, choose the template group, and match it.
 
         ellipse is in crop coordinates: (xc, yc, a, b, theta)
         """
         # Step 1: Warp the ellipse to a canonical circle
         warped = self._warp(crop, ellipse)
         logger.info(f"  Warped to {warped.shape[1]}x{warped.shape[0]}")
-        hist_inner_hsv, hist_outer_hsv = self._region_histograms(warped)
+        hist_inner, hist_outer = self._region_histograms(warped)
 
-        # Step 2: bimetallic coins have a large saturation gap
-        h_gap, s_gap = self._hue_saturation_gap(hist_inner_hsv, hist_outer_hsv)
-        only_euro = abs(h_gap) > 23 or abs(s_gap) > 23
+        # Step 2: A large hue or saturation gap means a bimetallic coin
+        hue_gap, sat_gap = self._hue_saturation_gap(hist_inner, hist_outer)
+        only_euro = abs(hue_gap) > self._gap_thr or abs(sat_gap) > self._gap_thr
         if only_euro:
-            logger.info(f"  Saturation gap {h_gap:.1f} > 23 or {s_gap}, testing 1euro and 2euro only")
+            logger.info(
+                f"  Hue gap={hue_gap:.1f}, saturation gap={sat_gap:.1f}, "
+                "testing 1euro and 2euro only"
+            )
 
-        # Step 2: 72-angle shallow correlation of magnitude maps
-        name, score, names, scores, angle_scores, best_angles, aligned_refs = self._match(crop, ellipse, warped, only_euro=only_euro)
+        # Step 3: Correlate the gradient pattern against the templates
+        (
+            name,
+            score,
+            names,
+            scores,
+            angle_scores,
+            best_angles,
+            aligned_refs,
+            magnitude,
+        ) = self._match(warped, only_euro=only_euro)
         logger.info(f"  Match: {name}  score={score:.3f}")
 
         return {
@@ -406,22 +459,19 @@ class CoinClassifier:
             "best_angles": best_angles,
             "aligned_refs": aligned_refs,
             "image": warped,
-            "map": self._magnitude_map(cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)),
-            "hist_inner_hsv": hist_inner_hsv,
-            "hist_outer_hsv": hist_outer_hsv,
-            "region_fracs": (self._inner_frac, self._annulus_inner, self._annulus_outer),
+            "map": magnitude,
+            "hist_inner_hsv": hist_inner,
+            "hist_outer_hsv": hist_outer,
+            "region_fracs": (
+                self._inner_frac,
+                self._annulus_inner,
+                self._annulus_outer,
+            ),
         }
 
-    def classify(self, crops, ellipses):
+    def classify(self, crops: list[np.ndarray], ellipses: list[tuple]) -> list[dict]:
         """
-        Classify each detected ellipse from its prepared crop.
-
-        Args:
-            crops:    list of BGR patches, one per ellipse
-            ellipses: list of (xc, yc, a, b, theta) in crop coordinates
-
-        Returns:
-            list of classification results
+        Classify each crop. ellipses are (xc, yc, a, b, theta) in crop coordinates.
         """
         log_phase_start(
             logger=logger,
@@ -440,5 +490,5 @@ class CoinClassifier:
 
         logger.info(f"SUCCESS! Classified {n} coin(s).")
         logger.info("")
-        
+
         return coins

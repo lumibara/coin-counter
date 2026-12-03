@@ -27,7 +27,7 @@ class ImageDenoiser:
 
         self._sigma, self._density = self._compute_adaptive_filter_params()  # type: ignore
 
-    def _compute_adaptive_filter_params(self) -> tuple[float | None]:
+    def _compute_adaptive_filter_params(self) -> tuple[float, float]:
         """
         Dynamically estimate Gaussian noise (sigma) and spike noise density.
         """
@@ -58,7 +58,7 @@ class ImageDenoiser:
         logger.info(f"  Gaussian sigma={sigma:.2f}, spike density={density:.2f}")
         logger.info("")
 
-        return sigma, density  # type: ignore
+        return sigma, density
 
     @staticmethod
     def _apply_median_blur(
