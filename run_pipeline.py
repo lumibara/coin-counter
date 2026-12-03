@@ -5,8 +5,9 @@ This script orchestrates:
 1. Noise estimation (sigma, spike density)
 2. Edge denoising, then edge detection
 3. Ellipse detection
-4. Future: coin classification, total amount
-5. Optional visualization
+4. Coin classification
+5. Total amount, in euros
+6. Optional figures, with --visualization and --matches
 """
 
 import argparse
@@ -23,6 +24,30 @@ from src.image_denoising import ImageDenoiser
 
 logger = setup_logger(__name__)
 
+# Cents per coin name. "none" is an unclassified coin.
+_CENTS = {
+    "none": 0,
+    "1cent": 1,
+    "2cent": 2,
+    "5cent": 5,
+    "10cent": 10,
+    "20cent": 20,
+    "50cent": 50,
+    "1euro": 100,
+    "2euro": 200,
+}
+
+
+def total_cents(coins):
+    """
+    Sum of classified coins, in cents. An unclassified coin is "none".
+    """
+    cents = 0
+    for coin in coins:
+        name = coin.get("name") if isinstance(coin, dict) else None
+        cents += _CENTS.get(name or "none", 0)
+    return cents
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -35,9 +60,14 @@ def main():
         help="Path to the input image (jpg, png, etc.)",
     )
     parser.add_argument(
-        "--visualize",
-        default=True,
-        help="Show and save pipeline visualizations",
+        "--visualization",
+        action="store_true",
+        help="Save outputs/<stem>_visualization.png",
+    )
+    parser.add_argument(
+        "--matches",
+        action="store_true",
+        help="Save outputs/<stem>_matches.png",
     )
     args = parser.parse_args()
 
@@ -56,7 +86,6 @@ def main():
         raise FileNotFoundError(f"Image file not found: {image_path}")
 
     image = cv2.imread(image_path)
-    # image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     if image is None:
         logger.error(f"ERROR! Failed to load image (cv2.imread returned None): {image_path}")
         raise ValueError(f"Could not read image: {image_path}")
@@ -83,14 +112,16 @@ def main():
     coins = classifier.classify(crops_denoised, local_ellipses)
 
 
-    # TODO:
-    # Step 6: Total amount calculation
+    # Step 6: Total amount
+    cents = total_cents(coins)
+    logger.info(f"# Total amount: {cents // 100}.{cents % 100:02d} euro")
+    logger.info("")
 
-    # Step 7: Optional pipeline visualization
-    if args.visualize:
+    # Step 7: Optional figures
+    if args.visualization:
         visualizer = PipelineVisualizer(
-            original_img=cv2.cvtColor(image, cv2.COLOR_BGR2RGB),
-            denoised_img=cv2.cvtColor(denoised_for_edges, cv2.COLOR_BGR2RGB),
+            original_img=image,
+            denoised_img=denoised_for_edges,
             edges=edges,
             ellipses=ellipses,
             image_name=image_path.stem,
@@ -98,8 +129,9 @@ def main():
         )
         visualizer.show()
 
-    visualizer = CoinMatchVisualizer(coins=coins, image_name=image_path.stem)
-    visualizer.show()
+    if args.matches:
+        visualizer = CoinMatchVisualizer(coins=coins, image_name=image_path.stem)
+        visualizer.show()
 
     logger.info("SUCCESS! Coin Counter Pipeline finished successfully!")
     logger.info("")
