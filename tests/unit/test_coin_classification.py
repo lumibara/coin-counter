@@ -1,0 +1,543 @@
+"""
+Tests for CoinClassifier.
+"""
+
+import cv2
+import numpy as np
+import pytest
+
+from common.paths import REFERENCE_ORDER, get_reference_path
+from src.coin_classification import CoinClassifier, extract_crops
+
+_EUROS = ["1euro", "2euro"]
+
+
+def reference_coin(name, scale=0.86):
+    """
+    One photo from data/references and the ellipse of its metal.
+
+    The bright region fitted against the dark background is larger than the
+    coin the templates were built from, so the axes are scaled in.
+    """
+    path = get_reference_path(name)
+    image = cv2.imread(str(path))
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    _, mask = cv2.threshold(gray, 20, 255, cv2.THRESH_BINARY)
+    contour = max(
+        cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0],
+        key=cv2.contourArea,
+    )
+    (xc, yc), (width, height), angle = cv2.fitEllipse(contour)
+    ellipse = (
+        float(xc),
+        float(yc),
+        scale * width / 2.0,
+        scale * height / 2.0,
+        float(np.deg2rad(angle)),
+    )
+    return image, ellipse
+
+
+def painted_coin(inner_hsv, outer_hsv):
+    """
+    A square coin whose inner disk and rim are flat colours.
+
+    The radii sit inside those two regions after the 0.95 warp.
+    """
+    hsv = np.zeros((100, 100, 3), np.uint8)
+    yy, xx = np.indices((100, 100))
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    hsv[radius <= 33] = inner_hsv
+    hsv[(radius >= 40) & (radius <= 48)] = outer_hsv
+    bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    axis = 50.0 / 0.95
+    return bgr, (50.0, 50.0, axis, axis, 0.0)
+
+
+def test_rotated_crop_keeps_a_copy_and_the_shifted_ellipse():
+    """
+    A 40 degree ellipse is cropped to its rotated bounds. The crop is a copy, and the local center is shifted.
+    """
+    image = np.full((220, 240, 3), 180, np.uint8)
+    theta = np.deg2rad(40.0)
+    ellipse = (120.0, 110.0, 80.0, 30.0, theta)
+    crops, local = extract_crops(image, [ellipse])
+
+    crops[0][0, 0] = 0
+    assert image[0, 0, 0] == 180
+
+    xc, yc, semi_major, semi_minor, angle = local[0]
+    assert angle == pytest.approx(theta)
+    assert semi_major == pytest.approx(80.0)
+    assert semi_minor == pytest.approx(30.0)
+    assert xc < 80 and yc < 60
+    height, width = crops[0].shape[:2]
+    assert 2 * 30 < width < 2 * 80
+    assert 2 * 30 < height < 2 * 80
+
+
+def test_clipped_crop_drops_an_ellipse_outside_the_image():
+    """
+    A border ellipse is clipped to 50 by 50. An ellipse outside the image is skipped, and an empty list stays empty.
+    """
+    image = np.full((100, 120, 3), 90, np.uint8)
+    clipped = (10.0, 60.0, 40.0, 25.0, 0.0)
+    outside = (-80.0, 60.0, 10.0, 10.0, 0.0)
+    crops, local = extract_crops(image, [clipped, outside])
+
+    assert len(crops) == 1
+    assert crops[0].shape[:2] == (50, 50)
+    assert local[0] == pytest.approx((10.0, 25.0, 40.0, 25.0, 0.0))
+    assert extract_crops(image, []) == ([], [])
+
+
+def test_overlap_zeros_the_other_ellipse():
+    """
+    Pixels inside another ellipse are cleared. The rest of the crop stays.
+    """
+    image = np.full((200, 250, 3), 255, np.uint8)
+    left = (100.0, 100.0, 40.0, 40.0, 0.0)
+    right = (150.0, 100.0, 40.0, 40.0, 0.0)
+    crops, _ = extract_crops(image, [left, right])
+
+    assert crops[0][40, 10].tolist() == [255, 255, 255]
+    assert crops[0][40, 75].tolist() == [0, 0, 0]
+
+
+def test_copied_ellipse_is_masked_too():
+    """
+    A second tuple with the same numbers clears the face. The corner of the crop stays.
+    """
+    image = np.full((160, 160, 3), 255, np.uint8)
+    ellipse = (80.0, 80.0, 30.0, 30.0, 0.0)
+    copy = (ellipse[0], ellipse[1], ellipse[2], ellipse[3], ellipse[4])
+    assert ellipse is not copy
+    alone, _ = extract_crops(image, [ellipse])
+    both, _ = extract_crops(image, [ellipse, copy])
+
+    assert alone[0][30, 30].tolist() == [255, 255, 255]
+    assert both[0][30, 30].tolist() == [0, 0, 0]
+    assert both[0][0, 0].tolist() == [255, 255, 255]
+
+
+def test_warp_centers_a_rotated_ellipse():
+    """
+    The ellipse center lands on the canvas center. The scaled major axis lands on the rim.
+    """
+    coin = CoinClassifier()
+    theta = np.deg2rad(40.0)
+    semi_major, semi_minor = 70.0, 45.0
+    center = (90.0, 80.0)
+    crop = np.zeros((180, 200, 3), np.uint8)
+    cv2.circle(crop, (int(center[0]), int(center[1])), 3, (0, 255, 0), -1)
+    tip = (
+        int(round(center[0] + 0.95 * semi_major * np.cos(theta))),
+        int(round(center[1] + 0.95 * semi_major * np.sin(theta))),
+    )
+    cv2.circle(crop, tip, 3, (0, 0, 255), -1)
+    warped = coin._warp(crop, (*center, semi_major, semi_minor, theta))
+
+    green = np.where(warped[:, :, 1] > 200)
+    red = np.where(warped[:, :, 2] > 200)
+    assert warped.shape == (100, 100, 3)
+    assert warped[0, 0].tolist() == [0, 0, 0]
+    assert np.mean(green[1]) == pytest.approx(50.0, abs=1.0)
+    assert np.mean(green[0]) == pytest.approx(50.0, abs=1.0)
+    assert np.mean(red[1]) == pytest.approx(99.0, abs=2.0)
+    assert np.mean(red[0]) == pytest.approx(50.0, abs=1.0)
+
+
+def test_tiny_axis_returns_the_canonical_square():
+    """
+    An axis below one pixel still warps to the canonical square.
+    """
+    crop = np.full((80, 80, 3), 30, np.uint8)
+    warped = CoinClassifier()._warp(crop, (40.0, 40.0, 0.1, 20.0, 0.4))
+
+    assert warped.shape == (100, 100, 3)
+    assert warped.dtype == np.uint8
+    assert warped[0, 0].tolist() == [0, 0, 0]
+
+
+def test_rotate_moves_an_off_center_mark():
+    """
+    A mark on the right stays put at 0 degrees and moves up at 90 degrees.
+    """
+    coin = CoinClassifier()
+    image = np.zeros((100, 100), np.float32)
+    cv2.circle(image, (70, 50), 2, 1, -1)
+    stayed = coin._rotate(image, 0)
+    turned = coin._rotate(image, 90)
+    stayed_at = np.where(stayed > 0.5)
+    turned_at = np.where(turned > 0.5)
+
+    assert np.mean(stayed_at[1]) == pytest.approx(70.0, abs=1.0)
+    assert np.mean(stayed_at[0]) == pytest.approx(50.0, abs=1.0)
+    assert np.mean(turned_at[1]) == pytest.approx(50.0, abs=1.0)
+    assert np.mean(turned_at[0]) == pytest.approx(30.0, abs=1.0)
+
+
+def test_magnitude_map_is_centered_on_one_half():
+    """
+    A flat image maps to 0.5. The interior median of a varied map is 0.5.
+    """
+    coin = CoinClassifier()
+    flat = coin._magnitude_map(np.full((100, 100), 128, np.float32))
+    pattern = np.zeros((100, 100), np.float32)
+    cv2.line(pattern, (20, 20), (80, 70), 1, 2)
+    cv2.circle(pattern, (35, 60), 8, 1, -1)
+    mapped = coin._magnitude_map(pattern)
+    yy, xx = np.indices(mapped.shape)
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    interior = radius <= 0.9 * 50
+
+    assert flat == pytest.approx(0.5)
+    assert np.median(mapped[interior]) == pytest.approx(0.5)
+
+
+def test_correlation_ignores_the_rim():
+    """
+    The 1euro template scores 1 against itself and against its inverse. A constant scores 0.
+    The rim leaves the score unchanged. Wiping the interior drops it below 0.5.
+    """
+    coin = CoinClassifier()
+    target = dict(coin._templates)["1euro"]
+    wiped = target.copy()
+    cv2.circle(wiped, (50, 50), 30, 0, -1)
+    rim = target.copy()
+    yy, xx = np.indices(target.shape)
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    rim[radius > 47.5] = 0.123
+    constant = np.full_like(target, 0.4)
+
+    assert coin._correlate(target, target) == pytest.approx(1.0, abs=1e-6)
+    assert coin._correlate(target, 1.0 - target) == pytest.approx(1.0, abs=1e-6)
+    assert coin._correlate(constant, constant) == pytest.approx(0.0, abs=1e-6)
+    assert coin._correlate(target, rim) == coin._correlate(target, target)
+    assert coin._correlate(target, wiped) < 0.5
+
+
+def test_each_template_matches_itself():
+    """
+    Every saved template scores 1 against itself, and below 0.5 against the others.
+    """
+    coin = CoinClassifier()
+
+    for name, template in coin._templates:
+        own = coin._correlate(template, template)
+        others = [
+            coin._correlate(template, other)
+            for other_name, other in coin._templates
+            if other_name != name
+        ]
+        assert own == pytest.approx(1.0, abs=1e-6)
+        assert max(others) < 0.5
+
+
+def test_region_histograms_keep_the_inner_disk_and_the_rim_apart():
+    """
+    Hue 0 in the inner disk and hue 20 on the rim fall in different bins. An empty mask has a zero histogram.
+    """
+    coin = CoinClassifier()
+    image, _ = painted_coin((0, 200, 200), (20, 200, 200))
+    hist_inner, hist_outer = coin._region_histograms(image)
+    empty = coin._hsv_histograms(
+        np.zeros((100, 100, 3), np.uint8), np.zeros((100, 100), bool)
+    )
+
+    assert hist_inner.shape == (3, 32)
+    assert hist_inner[0].argmax() == 0
+    assert hist_outer[0].argmax() == 3
+    assert abs(hist_inner.sum(axis=1) - 1.0).max() < 1e-6
+    assert empty.shape == (3, 32)
+    assert empty.sum() == 0
+
+
+def test_large_gap_keeps_the_euro_templates():
+    """
+    A hue or saturation peak gap of 24 keeps the saved 1euro and 2euro templates.
+    """
+    coin = CoinClassifier()
+    hue_low, ellipse = painted_coin((0, 200, 200), (20, 200, 200))
+    hue_high, _ = painted_coin((20, 200, 200), (0, 200, 200))
+    saturation, _ = painted_coin((0, 4, 200), (0, 28, 200))
+
+    low = coin.classify([hue_low], [ellipse])[0]
+    high = coin.classify([hue_high], [ellipse])[0]
+    sat = coin.classify([saturation], [ellipse])[0]
+
+    assert low["names"] == _EUROS
+    assert high["names"] == _EUROS
+    assert sat["names"] == _EUROS
+
+
+def test_small_gap_keeps_the_ordinary_templates():
+    """
+    A hue peak gap of 16, and a uniform coin, keep the six saved ordinary templates.
+    """
+    coin = CoinClassifier()
+    ordinary = [name for name in REFERENCE_ORDER if name not in _EUROS]
+    close, ellipse = painted_coin((0, 200, 200), (14, 200, 200))
+    uniform, _ = painted_coin((0, 200, 200), (0, 200, 200))
+
+    close_names = coin.classify([close], [ellipse])[0]["names"]
+    uniform_names = coin.classify([uniform], [ellipse])[0]["names"]
+
+    assert close_names == ordinary
+    assert uniform_names == ordinary
+
+
+def test_refine_angle_interpolates_inside_the_grid():
+    """
+    An end peak stays on the grid. An interior peak moves to the parabola vertex.
+    """
+    coin = CoinClassifier()
+
+    assert coin._refine_angle((0, 5, 10), [0.9, 0.2, 0.1]) == 0.0
+    assert coin._refine_angle((0, 5, 10), [0.1, 0.2, 0.9]) == 10.0
+    assert coin._refine_angle((10, 15, 20), [0.0, 1.0, 0.5]) == pytest.approx(
+        15 + 5 / 6
+    )
+
+
+def test_a_rotated_template_matches_itself():
+    """
+    The 1euro template, turned by 37 degrees, is found within 1 degree, with a score of 1, ahead of the others.
+    """
+    coin = CoinClassifier()
+    templates = dict(coin._templates)
+    turned = coin._rotate(templates["1euro"], 37)
+    per_angle = [
+        coin._correlate(turned, coin._rotate(templates["1euro"], angle))
+        for angle in coin._angles
+    ]
+    others = [
+        coin._correlate(turned, coin._rotate(template, 37))
+        for name, template in coin._templates
+        if name != "1euro"
+    ]
+
+    assert coin._refine_angle(coin._angles, per_angle) == pytest.approx(37.0, abs=1.0)
+    assert coin._correlate(
+        turned, coin._rotate(templates["1euro"], 37)
+    ) == pytest.approx(1.0, abs=1e-6)
+    assert max(others) < 0.5
+
+
+def test_equal_copies_of_a_template_keep_the_first_name():
+    """
+    Two copies of the 10cent template tie, so the earlier name wins. With no euro templates, that group returns no name.
+    """
+    coin = CoinClassifier()
+    loaded = coin._templates
+    ten = dict(loaded)["10cent"]
+    coin._templates = [("10cent", ten), ("50cent", ten.copy())]
+    warped = np.zeros((100, 100, 3), np.uint8)
+    name, score, names, scores, *_ = coin._match(warped, only_euro=False)
+    coin._templates = [
+        (label, template) for label, template in loaded if label not in _EUROS
+    ]
+    empty = coin._match(warped, only_euro=True)
+
+    assert name == "10cent"
+    assert names == ["10cent", "50cent"]
+    assert scores[0] == pytest.approx(scores[1])
+    assert score == pytest.approx(
+        coin._correlate(coin._magnitude_map(warped[:, :, 0]), ten), abs=1e-6
+    )
+    assert empty[0] is None
+    assert empty[1] == -1.0
+    assert empty[2] == []
+
+
+def test_classify_returns_the_warp_and_stops_at_the_shorter_list():
+    """
+    With only the 1cent template, one crop returns the warped coin and the region fractions. The extra ellipse is dropped.
+    """
+    coin = CoinClassifier()
+    coin._templates = coin._templates[:1]
+    image, ellipse = painted_coin((0, 200, 200), (0, 200, 200))
+    found = coin.classify([image], [ellipse, ellipse])
+
+    assert len(found) == 1
+    coin_result = found[0]
+    assert set(coin_result) == {
+        "name",
+        "score",
+        "names",
+        "scores",
+        "angle_scores",
+        "best_angles",
+        "aligned_refs",
+        "image",
+        "map",
+        "hist_inner_hsv",
+        "hist_outer_hsv",
+        "region_fracs",
+    }
+    assert coin_result["image"].shape == (100, 100, 3)
+    assert coin_result["map"].shape == (100, 100)
+    assert coin_result["hist_inner_hsv"].shape == (3, 32)
+    assert coin_result["region_fracs"] == (0.7, 0.85, 0.95)
+    assert coin_result["names"] == ["1cent"]
+
+
+def test_reference_coins_keep_their_name():
+    """
+    Each photo in data/references keeps its file name, its template group, and the measured angle.
+    """
+    coin = CoinClassifier()
+    angles = {
+        "1cent": 90.0,
+        "2cent": 0.0,
+        "5cent": 0.0,
+        "10cent": 0.0,
+        "20cent": 0.0,
+        "50cent": 7.0,
+        "1euro": 0.0,
+        "2euro": 0.0,
+    }
+
+    for name, expected_angle in angles.items():
+        image, ellipse = reference_coin(name)
+        result = coin.classify([image], [ellipse])[0]
+        scores = dict(zip(result["names"], result["scores"]))
+        own = scores[name]
+        others = max(score for label, score in scores.items() if label != name)
+        got = result["best_angles"][result["names"].index(name)]
+
+        assert result["name"] == name
+        assert own - others > 0.08
+        assert abs(got - expected_angle) < 2.0
+        if name in _EUROS:
+            assert result["names"] == _EUROS
+        else:
+            assert result["names"] == [
+                label for label in REFERENCE_ORDER if label not in _EUROS
+            ]
+
+
+def test_refined_angle_is_scored_again():
+    """
+    A 2cent photo turned by 12 degrees is still 2cent. The stored score is higher than every 5 degree sample.
+    """
+    coin = CoinClassifier()
+    image, ellipse = reference_coin("2cent")
+    turned = coin._rotate(coin._warp(image, ellipse), 12)
+    name, score, names, scores, angle_scores, best_angles, _, _ = coin._match(
+        turned, only_euro=False
+    )
+    index = names.index("2cent")
+
+    assert name == "2cent"
+    assert abs(best_angles[index] - 12.0) < 1.0
+    assert score > max(angle_scores[index])
+
+
+def test_angle_grid_stops_at_the_endpoint():
+    """
+    A 2cent photo turned by 2 degrees the other way is reported at 0. The score at 355 degrees is higher than the score at 5.
+    """
+    coin = CoinClassifier()
+    image, ellipse = reference_coin("2cent")
+    turned = coin._rotate(coin._warp(image, ellipse), -2)
+    name, _, names, _, angle_scores, best_angles, _, _ = coin._match(
+        turned, only_euro=False
+    )
+    index = names.index("2cent")
+    per_angle = angle_scores[index]
+
+    assert name == "2cent"
+    assert best_angles[index] == 0.0
+    assert per_angle[-1] > per_angle[1]
+
+
+def test_gradient_scale_ignores_the_outer_ring():
+    """
+    A checker outside 0.9 of the radius leaves the interior gradient map unchanged. The ring still changes the map outside it.
+    """
+    coin = CoinClassifier()
+    base = np.full((100, 100), 128, np.float32)
+    cv2.rectangle(base, (30, 40), (70, 60), 180, -1)
+    ringed = base.copy()
+    yy, xx = np.indices(base.shape)
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    ring = radius >= 48
+    ringed[ring] = np.where((xx[ring] + yy[ring]) % 2 == 0, 0, 255)
+    plain = coin._magnitude_map(base)
+    with_ring = coin._magnitude_map(ringed)
+
+    assert np.max(np.abs(plain[radius <= 45] - with_ring[radius <= 45])) == 0
+    assert np.max(np.abs(plain - with_ring)) > 0
+
+
+def test_histogram_blur_mixes_a_checker():
+    """
+    A hue checker of 0 and 90 peaks in bin 8 after the blur. The raw pixels peak in another bin.
+    """
+    coin = CoinClassifier()
+    hsv = np.zeros((100, 100, 3), np.uint8)
+    yy, xx = np.indices((100, 100))
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    inner = radius <= 35
+    hsv[..., 0] = np.where((xx // 2 + yy // 2) % 2 == 0, 0, 90).astype(np.uint8)
+    hsv[..., 1] = 200
+    hsv[..., 2] = 200
+    blurred = coin._hsv_histograms(hsv, inner)
+    raw, _ = np.histogram(hsv[:, :, 0][inner], bins=32, range=(0, 180))
+
+    assert int(blurred[0].argmax()) == 8
+    assert int(raw.argmax()) != int(blurred[0].argmax())
+
+
+def test_histogram_fill_keeps_the_annulus_colour():
+    """
+    The rim histogram peaks on hue 90. The inner disk is replaced by the rim colour before the blur.
+    """
+    coin = CoinClassifier()
+    hsv = np.zeros((100, 100, 3), np.uint8)
+    yy, xx = np.indices((100, 100))
+    radius = np.sqrt((yy - 50.0) ** 2 + (xx - 50.0) ** 2)
+    inner = radius <= 0.7 * 50
+    outer = (radius >= 0.85 * 50) & (radius <= 0.95 * 50)
+    hsv[..., 1] = 200
+    hsv[..., 2] = 180
+    hsv[inner, 0] = 0
+    hsv[outer, 0] = 90
+    rim = coin._hsv_histograms(hsv, outer)
+
+    assert int(rim[0].argmax()) == 16
+
+
+def test_smaller_canvas_resizes_the_templates():
+    """
+    A 50-pixel canvas resizes every saved template, and the warp follows that size.
+    """
+    coin = CoinClassifier(size=50)
+    crop = np.full((40, 40, 3), 80, np.uint8)
+    warped = coin._warp(crop, (20.0, 20.0, 15.0, 15.0, 0.2))
+
+    assert len(coin._templates) == len(REFERENCE_ORDER)
+    assert all(template.shape == (50, 50) for _, template in coin._templates)
+    assert warped.shape == (50, 50, 3)
+
+
+def test_rotated_neighbour_zeros_its_own_pixels():
+    """
+    A vertical neighbour clears the centre of a horizontal coin and leaves the side.
+    """
+    image = np.full((200, 200, 3), 255, np.uint8)
+    horizontal = (100.0, 100.0, 50.0, 20.0, 0.0)
+    vertical = (100.0, 100.0, 50.0, 20.0, np.pi / 2)
+    crops, _ = extract_crops(image, [horizontal, vertical])
+
+    assert crops[0][20, 50].tolist() == [0, 0, 0]
+    assert crops[0][20, 8].tolist() == [255, 255, 255]
+
+
+def test_templates_follow_the_reference_order():
+    """
+    The saved soft templates load in the reference order.
+    """
+    names = [name for name, _ in CoinClassifier()._templates]
+    assert names == REFERENCE_ORDER
