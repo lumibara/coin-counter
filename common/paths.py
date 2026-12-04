@@ -38,12 +38,7 @@ def get_outputs_dir() -> Path:
     return outputs_dir
 
 
-# ---------------------------------------------------------------------------
-# Data
-# Reference coins under data/.
-# REFERENCE_ORDER is the canonical denomination order used by the classifier.
-# ---------------------------------------------------------------------------
-
+# Denominations, from the smallest value to the largest.
 REFERENCE_ORDER = [
     "1cent",
     "2cent",
@@ -57,7 +52,7 @@ REFERENCE_ORDER = [
 
 
 def get_templates_dir() -> Path:
-    """Full path to data/templates/, the averaged digit templates."""
+    """Full path to data/templates/, one soft template per denomination."""
     return get_project_root() / "data" / "templates"
 
 
