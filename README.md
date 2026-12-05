@@ -11,7 +11,9 @@ This project uses a conda environment named `coin-counter`:
 ```bash
 conda create -n coin-counter python=3.12
 conda activate coin-counter
-pip install -r requirements.txt
+pip install -e .            # pipeline only
+pip install -e '.[eval]'    # + evaluation
+pip install -e '.[dev]'     # + evaluation + tests
 ```
 
 ## Quickstart
@@ -201,7 +203,6 @@ coin-counter/
 ├── logs/                             # Runtime logs (auto-created)
 ├── outputs/                          # Saved figures (auto-created)
 ├── run_pipeline.py                   # Main pipeline entry point
-├── pytest.ini                        # Test discovery and import path
-├── README.md
-└── requirements.txt
+├── pyproject.toml                    # Package metadata, dependencies, pytest settings
+└── README.md
 ```

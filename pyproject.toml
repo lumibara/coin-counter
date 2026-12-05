@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coin-counter"
+version = "1.0"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "opencv-python",
+    "scikit-image",
+    "numpy",
+    "matplotlib",
+    "pywavelets",
+]
+
+[project.optional-dependencies]
+eval = ["pyarrow"]
+dev = ["coin-counter[eval]", "pytest"]
+
+[tool.setuptools]
+packages = ["common", "src", "evaluation"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
