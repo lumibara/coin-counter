@@ -50,7 +50,9 @@ class ImageDenoiser:
         # Step 3: Estimate spike noise density
         img_float = gray.astype(float)
         local_mean = cv2.blur(img_float, (5, 5))
-        local_std = cv2.blur((img_float - local_mean) ** 2, (5, 5)) ** 0.5
+        local_var = cv2.blur((img_float - local_mean) ** 2, (5, 5))
+        # Box-filter rounding can leave tiny negative variances on flat patches
+        local_std = np.sqrt(np.maximum(local_var, 0.0))
 
         spikes = np.abs(img_float - local_mean) > 3.0 * (local_std + 1e-6)
         density = float(spikes.mean())
