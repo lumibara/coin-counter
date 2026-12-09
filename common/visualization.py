@@ -1,7 +1,7 @@
 """
 Figures for the detection pipeline and for the per-coin match.
 
-PipelineVisualizer takes BGR photos. CoinMatchVisualizer takes one
+PipelineVisualizer takes BGR images. CoinMatchVisualizer takes one
 classification dict per coin; the warp image in that dict is BGR.
 Both save a PNG under outputs/ and do not open a window.
 """
@@ -186,7 +186,7 @@ def _save(fig, name):
 
 class PipelineVisualizer:
     """
-    Two-row figure for one photo.
+    Two-row figure for one image.
 
     Top: original, denoised, edges.
     Bottom: ellipses, then one row per coin with the warp, the gradient map, and eight score bars.
@@ -195,7 +195,7 @@ class PipelineVisualizer:
     def __init__(self, original_img, denoised_img, edges, ellipses, image_name, warped=None):
         """
         Args:
-            original_img:  BGR photo
+            original_img:  BGR image
             denoised_img:  BGR image passed to the edge detector
             edges:         Contours, each an array of (x, y) points
             ellipses:      (xc, yc, a, b, theta) in radians
@@ -243,7 +243,7 @@ class PipelineVisualizer:
 
     def _draw_ellipses(self):
         """
-        Each ellipse in its own color, on a copy of the original photo.
+        Each ellipse in its own color, on a copy of the original image.
         """
         overlay = self._original_img.copy()
         for index, (xc, yc, semi_major, semi_minor, theta) in enumerate(self._ellipses or []):

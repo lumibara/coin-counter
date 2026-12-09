@@ -55,9 +55,9 @@ def test_blank_image_finds_no_coins():
     assert coins == []
 
 
-def test_reference_photo_keeps_its_name():
+def test_reference_image_keeps_its_name():
     """
-    A reference photo gives one coin, named like the file.
+    A reference image gives one coin, named like the file.
     """
     classifier = CoinClassifier()
     names = ["1cent", "2cent", "5cent", "10cent", "20cent", "50cent", "1euro", "2euro"]

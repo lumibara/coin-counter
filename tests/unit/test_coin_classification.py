@@ -15,13 +15,15 @@ _EUROS = [name for name in DENOMINATIONS if name in BIMETALLIC]
 
 def reference_coin(name, scale=0.86):
     """
-    One photo from data/references and the ellipse of its metal.
+    One image from data/references and the ellipse of its metal.
 
     The bright region fitted against the dark background is larger than the
     coin the templates were built from, so the axes are scaled in.
     """
     path = get_reference_path(name)
     image = cv2.imread(str(path))
+    if image is None:
+        raise FileNotFoundError(f"Cannot read {path}")
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     _, mask = cv2.threshold(gray, 20, 255, cv2.THRESH_BINARY)
     contour = max(
@@ -385,7 +387,7 @@ def test_classify_returns_the_warp_and_stops_at_the_shorter_list():
 
 def test_reference_coins_keep_their_name():
     """
-    Each photo in data/references keeps its file name, its template group, and the measured angle.
+    Each image in data/references keeps its file name, its template group, and the measured angle.
     """
     coin = CoinClassifier()
     angles = {
@@ -420,7 +422,7 @@ def test_reference_coins_keep_their_name():
 
 def test_refined_angle_is_scored_again():
     """
-    A 2cent photo turned by 12 degrees is still 2cent. The stored score is higher than every 5 degree sample.
+    A 2cent image turned by 12 degrees is still 2cent. The stored score is higher than every 5 degree sample.
     """
     coin = CoinClassifier()
     image, ellipse = reference_coin("2cent")
@@ -437,7 +439,7 @@ def test_refined_angle_is_scored_again():
 
 def test_angle_grid_stops_at_the_endpoint():
     """
-    A 2cent photo turned by 2 degrees the other way is reported at 0. The score at 355 degrees is higher than the score at 5.
+    A 2cent image turned by 2 degrees the other way is reported at 0. The score at 355 degrees is higher than the score at 5.
     """
     coin = CoinClassifier()
     image, ellipse = reference_coin("2cent")
