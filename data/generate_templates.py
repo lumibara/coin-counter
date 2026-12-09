@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from common.paths import REFERENCE_ORDER, get_reference_dir, get_templates_dir
+from common.coins import DENOMINATIONS
+from common.paths import get_reference_dir, get_templates_dir
 
 # 3 sigma of each parameter.
 DX = 5.0
@@ -136,10 +137,10 @@ def average_template(gray):
 
 def reference_photos(folder):
     """
-    PNG photos in folder. Known denominations come first, in REFERENCE_ORDER.
+    PNG photos in folder. Known denominations come first, in DENOMINATIONS.
     """
     by_stem = {path.stem: path for path in folder.glob("*.png")}
-    ordered = [by_stem.pop(name) for name in REFERENCE_ORDER if name in by_stem]
+    ordered = [by_stem.pop(name) for name in DENOMINATIONS if name in by_stem]
     ordered.extend(by_stem[name] for name in sorted(by_stem))
     return ordered
 

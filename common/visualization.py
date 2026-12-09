@@ -16,7 +16,8 @@ from matplotlib.colors import to_rgb
 from matplotlib.patches import Circle
 
 from common.logger import log_phase_start, setup_logger
-from common.paths import REFERENCE_ORDER, get_outputs_dir
+from common.coins import DENOMINATIONS
+from common.paths import get_outputs_dir
 
 logger = setup_logger(__name__)
 
@@ -89,16 +90,16 @@ def _max_score_bars(ax, coin, winner_color):
     """
     record = _record(coin)
     by_name = dict(zip(record.get("names") or [], record.get("scores") or []))
-    values = [float(by_name.get(name, 0.0)) for name in REFERENCE_ORDER]
+    values = [float(by_name.get(name, 0.0)) for name in DENOMINATIONS]
     colors = ["0.75"] * len(values)
     if values and max(values) > 0:
         colors[int(np.argmax(values))] = winner_color
 
-    positions = np.arange(len(REFERENCE_ORDER))
+    positions = np.arange(len(DENOMINATIONS))
     ax.bar(positions, values, color=colors, width=0.72)
     ax.set_ylim(0, 1)
     ax.set_xticks(positions)
-    ax.set_xticklabels(REFERENCE_ORDER, rotation=90, fontsize=6, ha="center", va="top")
+    ax.set_xticklabels(DENOMINATIONS, rotation=90, fontsize=6, ha="center", va="top")
     ax.tick_params(axis="x", pad=1, length=0)
     ax.yaxis.tick_right()
     ax.tick_params(axis="y", labelsize=6, pad=1)

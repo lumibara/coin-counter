@@ -15,6 +15,7 @@ from pathlib import Path
 
 import cv2
 
+from common.coins import CENTS
 from common.logger import log_phase_start, setup_logger
 from common.visualization import PipelineVisualizer, CoinMatchVisualizer
 from src.edge_detection import EdgeDetector
@@ -24,28 +25,16 @@ from src.image_denoising import ImageDenoiser
 
 logger = setup_logger(__name__)
 
-# Cents per coin name. "none" is an unclassified coin.
-_CENTS = {
-    "none": 0,
-    "1cent": 1,
-    "2cent": 2,
-    "5cent": 5,
-    "10cent": 10,
-    "20cent": 20,
-    "50cent": 50,
-    "1euro": 100,
-    "2euro": 200,
-}
-
-
 def total_cents(coins):
     """
-    Sum of classified coins, in cents. An unclassified coin is "none".
+    Sum of classified coins, in cents. An unclassified coin counts as 0.
     """
     cents = 0
     for coin in coins:
         name = coin.get("name") if isinstance(coin, dict) else None
-        cents += _CENTS.get(name or "none", 0)
+        if name is None:
+            continue
+        cents += CENTS.get(name, 0)
     return cents
 
 

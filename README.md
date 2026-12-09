@@ -189,6 +189,7 @@ coin-counter/
 │   ├── target/                       # Images to process (multiple coins)
 │   └── generate_templates.py         # Build the templates from the reference photos
 ├── common/                           # Shared utilities
+│   ├── coins.py                      # Denominations, values in cents, bimetallic coins
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
 │   └── visualization.py              # Pipeline figure and per-coin match figure

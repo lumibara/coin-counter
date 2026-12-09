@@ -11,7 +11,7 @@ An image with no coins has empty lists.
       id         list<int64>
       bbox       list<float32[4]>     COCO [x, y, w, h], px
       area       list<float32>        px^2
-      category   list<int64>          index into REFERENCE_ORDER
+      category   list<int64>          index into DENOMINATIONS
 
 Inspired by Hugging Face's object detection guide:
 https://huggingface.co/docs/datasets/object_detection
@@ -21,7 +21,7 @@ import json
 
 import pyarrow as pa
 
-from common.paths import REFERENCE_ORDER
+from common.coins import DENOMINATIONS
 
 OBJECTS = pa.struct(
     [
@@ -40,7 +40,7 @@ SCHEMA = pa.schema(
         pa.field("height", pa.int32(), nullable=False),
         pa.field("objects", OBJECTS, nullable=False),
     ],
-    metadata={"categories": json.dumps(REFERENCE_ORDER)},
+    metadata={"categories": json.dumps(DENOMINATIONS)},
 )
 
 
@@ -67,7 +67,7 @@ def validate(table: pa.Table) -> None:
             raise ValueError(f"{name}: lists under objects differ in length")
 
         for bbox, area, category in zip(objects["bbox"], objects["area"], objects["category"]):
-            if not 0 <= category < len(REFERENCE_ORDER):
+            if not 0 <= category < len(DENOMINATIONS):
                 raise ValueError(f"{name}: category {category} is out of range")
             
             x, y, w, h = bbox

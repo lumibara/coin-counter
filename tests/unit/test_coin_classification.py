@@ -6,10 +6,11 @@ import cv2
 import numpy as np
 import pytest
 
-from common.paths import REFERENCE_ORDER, get_reference_path
+from common.coins import BIMETALLIC, DENOMINATIONS
+from common.paths import get_reference_path
 from src.coin_classification import CoinClassifier, extract_crops
 
-_EUROS = ["1euro", "2euro"]
+_EUROS = [name for name in DENOMINATIONS if name in BIMETALLIC]
 
 
 def reference_coin(name, scale=0.86):
@@ -276,7 +277,7 @@ def test_small_gap_keeps_the_ordinary_templates():
     A hue peak gap of 16, and a uniform coin, keep the six saved ordinary templates.
     """
     coin = CoinClassifier()
-    ordinary = [name for name in REFERENCE_ORDER if name not in _EUROS]
+    ordinary = [name for name in DENOMINATIONS if name not in _EUROS]
     close, ellipse = painted_coin((0, 200, 200), (14, 200, 200))
     uniform, _ = painted_coin((0, 200, 200), (0, 200, 200))
 
@@ -413,7 +414,7 @@ def test_reference_coins_keep_their_name():
             assert result["names"] == _EUROS
         else:
             assert result["names"] == [
-                label for label in REFERENCE_ORDER if label not in _EUROS
+                label for label in DENOMINATIONS if label not in _EUROS
             ]
 
 
@@ -517,7 +518,7 @@ def test_smaller_canvas_resizes_the_templates():
     crop = np.full((40, 40, 3), 80, np.uint8)
     warped = coin._warp(crop, (20.0, 20.0, 15.0, 15.0, 0.2))
 
-    assert len(coin._templates) == len(REFERENCE_ORDER)
+    assert len(coin._templates) == len(DENOMINATIONS)
     assert all(template.shape == (50, 50) for _, template in coin._templates)
     assert warped.shape == (50, 50, 3)
 
@@ -540,4 +541,4 @@ def test_templates_follow_the_reference_order():
     The saved soft templates load in the reference order.
     """
     names = [name for name, _ in CoinClassifier()._templates]
-    assert names == REFERENCE_ORDER
+    assert names == DENOMINATIONS

@@ -20,12 +20,11 @@ Ellipses are (xc, yc, a, b, theta).
 import cv2
 import numpy as np
 
+from common.coins import BIMETALLIC
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_template_paths
 
 logger = setup_logger(__name__)
-
-_EURO = {"1euro", "2euro"}
 
 
 def _extract_crop(
@@ -383,10 +382,10 @@ class CoinClassifier:
         names, scores, angle_scores, best_angles, aligned_refs = [], [], [], [], []
 
         for name, template in self._templates:
-            # The two groups are disjoint: a gap selects 1euro and 2euro, otherwise the rest.
-            if only_euro and name not in _EURO:
+            # The two groups are disjoint: a gap selects 1euro and 2euro, otherwise the rest
+            if only_euro and name not in BIMETALLIC:
                 continue
-            if not only_euro and name in _EURO:
+            if not only_euro and name in BIMETALLIC:
                 continue
 
             per_angle = [
