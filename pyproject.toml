@@ -6,10 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "coin-counter"
 version = "1.0"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "opencv-python",
-    "scikit-image",
+    "scikit-image>=0.26",
     "numpy",
     "matplotlib",
     "pywavelets",

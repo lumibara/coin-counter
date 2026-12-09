@@ -4,7 +4,7 @@ One row per image, coins as parallel lists under `objects`.
 An image with no coins has empty lists.
 
     image_id     int64
-    file_name    string               image_1.jpg
+    file_name    string               001.jpg
     width        int32                px
     height       int32                px
     objects

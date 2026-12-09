@@ -55,11 +55,37 @@ def get_template_paths() -> list:
 
 
 def get_reference_dir() -> Path:
-    """Full path to data/references/, one photo per denomination."""
+    """Full path to data/references/, one image per denomination."""
     return get_project_root() / "data" / "references"
 
 
 def get_reference_path(name: str) -> Path:
-    """Photo for one denomination, data/references/<name>.png."""
+    """Image for one denomination, data/references/<name>.png."""
     return get_reference_dir() / f"{name}.png"
+
+
+def get_target_dir() -> Path:
+    """Full path to data/target/, the evaluation dataset."""
+    return get_project_root() / "data" / "target"
+
+
+def get_target_images_dir() -> Path:
+    """Full path to data/target/images/, fetched from the GitHub release."""
+    return get_target_dir() / "images"
+
+
+def get_annotations_path() -> Path:
+    """Coins per image, data/target/annotations.parquet."""
+    return get_target_dir() / "annotations.parquet"
+
+
+def get_manifest_path() -> Path:
+    """Checksum of each image, data/target/images.sha256."""
+    return get_target_dir() / "images.sha256"
+
+
+def get_release_path() -> Path:
+    """GitHub release of the images, data/target/release.toml."""
+    return get_target_dir() / "release.toml"
+
 

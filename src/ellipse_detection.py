@@ -83,15 +83,23 @@ class EllipseDetector:
         Returns:
             List of (params, contour) tuples.
         """
-        model = EllipseModel()
         ellipse_contour_pairs = []
 
         for contour in contours:
             if len(contour) < 5:
                 continue
             try:
-                if model.estimate(contour):
-                    params = model.params
+                model = EllipseModel.from_estimate(contour)
+                # A failed fit is a falsy FailedEstimation, not an exception
+                if model:
+                    # Plain floats, so ellipses compare with == and !=
+                    params = (
+                        float(model.center[0]),
+                        float(model.center[1]),
+                        float(model.axis_lengths[0]),
+                        float(model.axis_lengths[1]),
+                        float(model.theta),
+                    )
                     a, b = params[2], params[3]
                     if a > 0 and b > 0 and a / b < self._max_ellipticity:
                         ellipse_contour_pairs.append((params, contour.copy()))
