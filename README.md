@@ -19,8 +19,14 @@ pip install -e '.[dev]'     # + evaluation + tests
 ## Dataset
 
 The multi-coin images in `data/target/images/` are not in git. They live in a
-GitHub release, and git keeps their annotations and checksums. Files,
-versioning and release steps are in [data/target/README.md](data/target/README.md).
+GitHub release, and git keeps their annotations and checksums. Download them
+once (see [`fetch_dataset`](#fetch_dataset)):
+
+```bash
+python scripts/fetch_dataset.py
+```
+
+Files, versioning and release steps are in [data/target/README.md](data/target/README.md).
 
 ## Quickstart
 
@@ -67,18 +73,24 @@ python run_pipeline.py --image data/target/images/001.jpg
 python run_pipeline.py --image data/target/images/001.jpg --visualization --matches
 ```
 
-### `generate_templates`
+### `fetch_dataset`
 
-Rebuild the soft templates from the reference images. Run this only after
-changing a reference image. The committed templates are ready to use.
+Download the target images into `data/target/images/` and check each one
+against `data/target/images.sha256`. The release comes from
+`data/target/release.toml`. If the folder already matches, nothing is
+downloaded. The download is unpacked in a temporary folder and replaces the
+local images only after every checksum matches. Needs no extra packages.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--input` | directory | `data/references` | One single-coin image per denomination, named `<denomination>.png` (`1cent` … `2euro`). |
-| `--output` | directory | `data/templates` | Destination for `<denomination>.npy` (used by the classifier) and `<denomination>.png` (preview). |
+| `--repo` | repo | `repo` in `release.toml` | GitHub repository whose release holds the images, e.g. `lumibara/coin-counter`. |
+| `--force` | flag | — | Replace local images that differ from the checksums. Without it, the run stops and lists the differences. |
+
+`GITHUB_TOKEN`, if set, authenticates the GitHub API requests. A private
+repository needs it, and in CI it avoids the shared anonymous rate limit.
 
 ```bash
-python scripts/generate_templates.py
+python scripts/fetch_dataset.py
 ```
 
 ### `visualize_dataset`
@@ -98,6 +110,20 @@ python scripts/visualize_dataset.py
 
 # Two images
 python scripts/visualize_dataset.py --images 001 017
+```
+
+### `generate_templates`
+
+Rebuild the soft templates from the reference images. Run this only after
+changing a reference image. The committed templates are ready to use.
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--input` | directory | `data/references` | One single-coin image per denomination, named `<denomination>.png` (`1cent` … `2euro`). |
+| `--output` | directory | `data/templates` | Destination for `<denomination>.npy` (used by the classifier) and `<denomination>.png` (preview). |
+
+```bash
+python scripts/generate_templates.py
 ```
 
 ## Pipeline
@@ -230,6 +256,7 @@ coin-counter/
 │       ├── release.toml              # GitHub release of the images: repo and tag
 │       └── README.md                 # Dataset files, versioning and release steps
 ├── scripts/
+│   ├── fetch_dataset.py              # Download and check the target images of the release
 │   ├── generate_templates.py         # Build the templates from the reference images
 │   ├── release_dataset.py            # Write images.sha256 and the release zip
 │   ├── visualize_dataset.py          # Draw the annotated boxes on the target images
