@@ -81,6 +81,25 @@ changing a reference image. The committed templates are ready to use.
 python scripts/generate_templates.py
 ```
 
+### `visualize_dataset`
+
+Draw the annotated coins on the target images: each box with its
+denomination, as stored in `data/target/annotations.parquet`. The annotations
+are checked against the schema first. Needs the `eval` extra (pyarrow).
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--images` | names | every image | Images to draw, by file name or stem: `001` or `001.jpg`. An unknown name stops the run before anything is drawn. |
+| `--out` | directory | `outputs/target_annotations` | Destination for the drawn images, saved under their original names. |
+
+```bash
+# Every image
+python scripts/visualize_dataset.py
+
+# Two images
+python scripts/visualize_dataset.py --images 001 017
+```
+
 ## Pipeline
 
 | | Stage | Module | Output |
@@ -200,7 +219,7 @@ coin-counter/
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
-│   └── visualization.py              # Pipeline figure and per-coin match figure
+│   └── visualization.py              # Pipeline and per-coin match figures, annotated boxes
 ├── data/
 │   ├── references/                   # Single-coin reference images, one per denomination
 │   ├── templates/                    # Averaged magnitude maps, one .npy per denomination
@@ -213,6 +232,7 @@ coin-counter/
 ├── scripts/
 │   ├── generate_templates.py         # Build the templates from the reference images
 │   ├── release_dataset.py            # Write images.sha256 and the release zip
+│   ├── visualize_dataset.py          # Draw the annotated boxes on the target images
 │   └── yolo_to_table.py              # Turn YOLO labels into annotations.parquet
 ├── evaluation/
 │   └── schema.py                     # Parquet schema of the labels and predictions
