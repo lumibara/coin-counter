@@ -27,45 +27,81 @@ from common.paths import get_template_paths
 logger = setup_logger(__name__)
 
 
-def _extract_crop(
-    image: np.ndarray, ellipse: tuple
-) -> tuple[np.ndarray, tuple, tuple[int, int]] | None:
+def ellipse_box(ellipse: tuple) -> list[float]:
     """
-    Cut the axis-aligned patch that bounds one ellipse.
-
-    Returns (crop, local_ellipse, origin), or None when the ellipse
-    falls outside the image. local_ellipse is in crop coordinates.
+    Axis-aligned box around a rotated ellipse, COCO [x, y, w, h] in px.
     """
     xc, yc, a, b, theta = ellipse
     cos_t = np.cos(theta)
     sin_t = np.sin(theta)
 
-    # Step 1: Axis-aligned half-extents of the rotated ellipse
-    half_w = np.sqrt((a * cos_t) ** 2 + (b * sin_t) ** 2)
-    half_h = np.sqrt((a * sin_t) ** 2 + (b * cos_t) ** 2)
+    # The furthest point in x is at sqrt((a cos)^2 + (b sin)^2), in y with sin and cos swapped
+    half_w = float(np.hypot(a * cos_t, b * sin_t))
+    half_h = float(np.hypot(a * sin_t, b * cos_t))
+    return [xc - half_w, yc - half_h, 2 * half_w, 2 * half_h]
 
-    # Step 2: Integer bounds, clipped to the image
-    h, w = image.shape[:2]
-    x0 = max(0, int(np.floor(xc - half_w)))
-    y0 = max(0, int(np.floor(yc - half_h)))
-    x1 = min(w, int(np.ceil(xc + half_w)))
-    y1 = min(h, int(np.ceil(yc + half_h)))
+
+def crop_origin(ellipse: tuple) -> tuple[int, int]:
+    """
+    Top-left corner (x0, y0) of the ellipse's crop. The image size only clips
+    the right and bottom edges, so the ellipse alone fixes the origin.
+    """
+    x, y, _, _ = ellipse_box(ellipse)
+    return max(0, int(np.floor(x))), max(0, int(np.floor(y)))
+
+
+def to_crop(ellipse: tuple) -> tuple:
+    """
+    The same ellipse in the coordinates of its crop.
+    """
+    xc, yc, a, b, theta = ellipse
+    x0, y0 = crop_origin(ellipse)
+    return (xc - x0, yc - y0, a, b, theta)
+
+
+def crop_bounds(ellipse: tuple, shape: tuple) -> tuple[int, int, int, int] | None:
+    """
+    Integer bounds (x0, y0, x1, y1) of the ellipse's box, clipped to an image
+    of this shape, or None when the box falls outside the image.
+    """
+    x, y, w, h = ellipse_box(ellipse)
+    height, width = shape[:2]
+    x0, y0 = crop_origin(ellipse)
+    x1 = min(width, int(np.ceil(x + w)))
+    y1 = min(height, int(np.ceil(y + h)))
 
     if x1 <= x0 or y1 <= y0:
+        return None
+    return x0, y0, x1, y1
+
+
+def _extract_crop(
+    image: np.ndarray, ellipse: tuple
+) -> tuple[np.ndarray, tuple[int, int]] | None:
+    """
+    Cut the axis-aligned patch that bounds one ellipse.
+
+    Returns (crop, origin), or None when the ellipse falls outside the image.
+    """
+    xc, yc = ellipse[:2]
+
+    # Step 1: Integer bounds of the ellipse's box, clipped to the image
+    bounds = crop_bounds(ellipse, image.shape)
+    if bounds is None:
         logger.warning(
             f"  Ellipse at ({xc:.1f}, {yc:.1f}) is outside the image, crop skipped."
         )
         return None
+    x0, y0, x1, y1 = bounds
 
-    # Step 3: Cut the patch and shift the ellipse into crop coordinates
+    # Step 2: Cut the patch
     crop = image[y0:y1, x0:x1].copy()
-    local_ellipse = (xc - x0, yc - y0, a, b, theta)
     logger.info(
         f"  Crop at ({xc:.1f}, {yc:.1f}): "
         f"bounds=({x0}, {y0})-({x1}, {y1}), size={crop.shape[1]}x{crop.shape[0]}"
     )
 
-    return crop, local_ellipse, (x0, y0)
+    return crop, (x0, y0)
 
 
 def _mask_overlaps(
@@ -92,13 +128,12 @@ def _mask_overlaps(
     return cv2.bitwise_and(crop, crop, mask=mask)
 
 
-def extract_crops(
-    image: np.ndarray, ellipses: list[tuple]
-) -> tuple[list[np.ndarray], list[tuple]]:
+def extract_crops(image: np.ndarray, ellipses: list[tuple]) -> list[dict]:
     """
-    Cut one patch per ellipse. Ellipses outside the image are skipped.
+    One coin record per ellipse inside the image; ellipses outside it are skipped.
 
-    Returns the crops and the same ellipses in crop coordinates.
+        ellipse    (xc, yc, a, b, theta) in the image; to_crop() gives it in the crop
+        crop       the patch, with other ellipses zeroed
     """
     log_phase_start(
         logger=logger,
@@ -108,25 +143,27 @@ def extract_crops(
 
     logger.info(f"# Cropping {len(ellipses)} ellipse(s)...")
 
-    crops = []
-    local_ellipses = []
+    coins = []
     for ellipse in ellipses:
         result = _extract_crop(image, ellipse)
         if result is None:
             continue
-        crop, local_ellipse, origin = result
-        crop = _mask_overlaps(crop, origin, ellipse, ellipses)
-        crops.append(crop)
-        local_ellipses.append(local_ellipse)
+        crop, origin = result
+        coins.append(
+            {
+                "ellipse": ellipse,
+                "crop": _mask_overlaps(crop, origin, ellipse, ellipses),
+            }
+        )
 
-    skipped = len(ellipses) - len(crops)
+    skipped = len(ellipses) - len(coins)
     if skipped:
         logger.warning(f"  Skipped {skipped} ellipse(s) outside the image.")
 
-    logger.info(f"SUCCESS! Extracted {len(crops)} crop(s).")
+    logger.info(f"SUCCESS! Extracted {len(coins)} crop(s).")
     logger.info("")
 
-    return crops, local_ellipses
+    return coins
 
 
 class CoinClassifier:
@@ -237,7 +274,7 @@ class CoinClassifier:
         # Step 2: Mask to the circle so the crop corners stay out
         mask = np.zeros((self._size, self._size), np.uint8)
         cv2.circle(mask, (self._size // 2, self._size // 2), self._size // 2, 255, -1)
-        
+
         return cv2.bitwise_and(warped, warped, mask=mask)
 
     def _rotate(self, image: np.ndarray, angle: float) -> np.ndarray:
@@ -292,7 +329,7 @@ class CoinClassifier:
                 continue
             hist, _ = np.histogram(values, bins=bins, range=(low, high))
             histograms[channel] = hist / (float(hist.sum()) + 1e-8)
-        
+
         return histograms
 
     def _region_histograms(self, warped: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -348,7 +385,7 @@ class CoinClassifier:
         query -= query.mean()
         reference -= reference.mean()
         denom = np.sqrt((query * query).sum() * (reference * reference).sum()) + 1e-8
-        
+
         return abs(float((query * reference).sum() / denom))
 
     def _refine_angle(self, angles: tuple[int, ...], scores: list[float]) -> float:
@@ -359,12 +396,12 @@ class CoinClassifier:
         peak = int(np.argmax(scores))
         if peak == 0 or peak == len(scores) - 1:
             return float(angles[peak])
-        
+
         y0, y1, y2 = scores[peak - 1], scores[peak], scores[peak + 1]
         denom = y0 - 2.0 * y1 + y2
         if denom == 0.0:
             return float(angles[peak])
-        
+
         delta = 0.5 * (y0 - y2) / denom
         step = angles[1] - angles[0]
 
@@ -468,9 +505,11 @@ class CoinClassifier:
             ),
         }
 
-    def classify(self, crops: list[np.ndarray], ellipses: list[tuple]) -> list[dict]:
+    def classify(self, coins: list[dict]) -> list[dict]:
         """
-        Classify each crop. ellipses are (xc, yc, a, b, theta) in crop coordinates.
+        Classify each coin record from its "crop" and "ellipse".
+
+        Adds the name, the scores and the match statistics to each record.
         """
         log_phase_start(
             logger=logger,
@@ -478,14 +517,13 @@ class CoinClassifier:
             description="Classifying detected ellipses into coin denominations.",
         )
 
-        n = len(crops)
+        n = len(coins)
         logger.info(f"# Classifying {n} coin(s)...")
 
-        coins = []
-        for i, (crop, ellipse) in enumerate(zip(crops, ellipses), start=1):
-            xc, yc = ellipse[0], ellipse[1]
-            logger.info(f"# Coin {i}/{n} at crop ({xc:.1f}, {yc:.1f})")
-            coins.append(self._classify_one(crop, ellipse))
+        for i, coin in enumerate(coins, start=1):
+            xc, yc = coin["ellipse"][:2]
+            logger.info(f"# Coin {i}/{n} centered at ({xc:.1f}, {yc:.1f})")
+            coin.update(self._classify_one(coin["crop"], to_crop(coin["ellipse"])))
 
         logger.info(f"SUCCESS! Classified {n} coin(s).")
         logger.info("")

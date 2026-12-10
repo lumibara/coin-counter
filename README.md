@@ -135,6 +135,10 @@ python scripts/generate_templates.py
 | **3** | Ellipse detection | `src/ellipse_detection.py` | `(xc, yc, a, b, theta)` per coin |
 | **4** | Classification | `src/coin_classification.py` | denomination per coin |
 
+`src/pipeline.py` chains the stages: `run_pipeline(image)` returns the
+denoised image, the edges, the ellipses, and one record per coin with its
+ellipse, crop and denomination.
+
 The thresholds below are the defaults in each class's `__init__`.
 
 ### 1. Denoising
@@ -239,7 +243,8 @@ coin-counter/
 │   ├── image_denoising.py            # Adaptive denoising: median, bilateral & Gaussian blur
 │   ├── edge_detection.py             # Adaptive Canny + per-contour validation & outlier pruning
 │   ├── ellipse_detection.py          # Multi-ellipse detection: fitting, merging & edge absorption
-│   └── coin_classification.py        # Warp to a circle and match magnitude maps to the templates
+│   ├── coin_classification.py        # Warp to a circle and match magnitude maps to the templates
+│   └── pipeline.py                   # Full pipeline on one image: run_pipeline()
 ├── common/                           # Shared utilities
 │   ├── coins.py                      # Denominations, values in cents, bimetallic coins
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
@@ -259,8 +264,7 @@ coin-counter/
 │   ├── fetch_dataset.py              # Download and check the target images of the release
 │   ├── generate_templates.py         # Build the templates from the reference images
 │   ├── release_dataset.py            # Write images.sha256 and the release zip
-│   ├── visualize_dataset.py          # Draw the annotated boxes on the target images
-│   └── yolo_to_table.py              # Turn YOLO labels into annotations.parquet
+│   └── visualize_dataset.py          # Draw the annotated boxes on the target images
 ├── evaluation/
 │   └── schema.py                     # Parquet schema of the labels and predictions
 ├── tests/

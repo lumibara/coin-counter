@@ -28,3 +28,10 @@ CENTS = {
 
 # Bimetallic coins: the inner metal and the rim differ in colour
 BIMETALLIC = {"1euro", "2euro"}
+
+
+def total_cents(names: list[str | None]) -> int:
+    """
+    Sum of the denominations, in cents. An unclassified coin (None) counts as 0.
+    """
+    return sum(CENTS[name] for name in names if name is not None)

@@ -4,17 +4,8 @@ Tests for ImageDenoiser.
 
 import cv2
 import numpy as np
-import pytest
 
 from src.image_denoising import ImageDenoiser
-
-
-@pytest.fixture(autouse=True)
-def rng_seed():
-    """
-    Fixed OpenCV RNG seed for every test.
-    """
-    cv2.setRNGSeed(42)
 
 
 def step_with_noise(sigma=15.0):
@@ -24,9 +15,8 @@ def step_with_noise(sigma=15.0):
     image = np.zeros((80, 120, 3), np.uint8)
     cv2.rectangle(image, (60, 0), (119, 79), (180, 180, 180), thickness=-1)
 
-    noise = np.empty(image.shape, np.float32)
-    cv2.randn(noise, 0, sigma)
-    noisy = cv2.add(image.astype(np.float32), noise)
+    noise = np.random.default_rng(0).normal(0, sigma, image.shape)
+    noisy = image + noise
     return np.clip(noisy, 0, 255).astype(np.uint8)
 
 
@@ -36,8 +26,8 @@ def gaussian_image(sigma=15.0):
 
     The same noise is copied to every channel, so the grayscale sigma stays that sigma.
     """
-    gray = np.empty((160, 160), np.uint8)
-    cv2.randn(gray, 128, sigma)
+    noise = np.random.default_rng(0).normal(128, sigma, (160, 160))
+    gray = np.clip(np.rint(noise), 0, 255).astype(np.uint8)
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
@@ -88,8 +78,7 @@ def test_spikes_raise_density():
     Rare white pixels raise the spike density above a flat image.
     """
     flat = np.full((80, 80, 3), 128, np.uint8)
-    gate = np.empty((80, 80), np.uint8)
-    cv2.randu(gate, 0, 256)
+    gate = np.random.default_rng(0).integers(0, 256, (80, 80), dtype=np.uint8)
     # High values only, so the rest of the image stays flat.
     _, mask = cv2.threshold(gate, 248, 255, cv2.THRESH_BINARY)
 
@@ -103,8 +92,7 @@ def test_gray_and_bgr_sigma_agree():
     """
     The same picture as gray or BGR yields the same sigma.
     """
-    gray = np.empty((64, 64), np.uint8)
-    cv2.randu(gray, 0, 256)
+    gray = np.random.default_rng(0).integers(0, 256, (64, 64), dtype=np.uint8)
     bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
     sigma_gray = ImageDenoiser(gray)._sigma
@@ -158,15 +146,17 @@ def test_for_classifier_keeps_more_detail_than_for_edges():
 
 def test_clean_crops_preserves_count_and_shape():
     """
-    Each crop comes back once, with its own shape. An empty list stays empty.
+    Each record keeps its fields and gets a denoised crop of the same shape. An empty list stays empty.
     """
     image = step_with_noise()
     denoiser = ImageDenoiser(image)
     crops = [image[:20, :20].copy(), image[:30, :40].copy()]
+    coins = [{"ellipse": index, "crop": crop} for index, crop in enumerate(crops)]
 
-    cleaned = denoiser.clean_crops(crops)
+    cleaned = denoiser.clean_crops(coins)
 
-    assert len(cleaned) == len(crops)
-    assert cleaned[0].shape == crops[0].shape
-    assert cleaned[1].shape == crops[1].shape
+    assert [coin["ellipse"] for coin in cleaned] == [0, 1]
+    for coin, crop in zip(cleaned, crops):
+        assert coin["crop"].shape == crop.shape
+        assert not np.array_equal(coin["crop"], crop)
     assert denoiser.clean_crops([]) == []
