@@ -2,6 +2,18 @@
 
 Multi-coin images with known coins, used to measure the pipeline.
 
+The images and labels come from the
+[Euro Coins Dataset](https://www.kaggle.com/datasets/janstaffa/euro-coins-dataset)
+by janstaffa on Kaggle, licensed under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0); the
+project's MIT licence covers the code only. Changes from the original:
+
+- 8 of the 150 images were used for the single-coin references in `data/references/`.
+- The other 142 are renumbered `001.jpg` … `142.jpg`.
+- Their colour channels are swapped (BGR instead of RGB).
+- Gaussian and spike noise are added.
+- The YOLO labels are converted to `annotations.parquet`, with COCO pixel boxes and one row per image.
+
 The images are too large for git and live in a GitHub release. Git keeps the
 annotations and one checksum per image, so any copy of the images can be
 checked against the commit it belongs to.
@@ -52,7 +64,7 @@ A published release is never edited. Any change to the images gets a new tag.
    gh release create dataset_v2 outputs/target_images_dataset_v2.zip \
      --target <branch> \
      --title dataset_v2 \
-     --notes "142 images. Fingerprint: <fingerprint>" \
+     --notes "Target images dataset: v2. Fingerprint (sha256 of data/target/images.sha256): <fingerprint>" \
      --latest=false
    ```
 
