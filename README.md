@@ -132,7 +132,7 @@ python scripts/generate_templates.py
 | --- | --- | --- | --- |
 | **1** | Denoising | `src/image_denoising.py` | denoised image |
 | **2** | Edge detection | `src/edge_detection.py` | cleaned contours |
-| **3** | Ellipse detection | `src/ellipse_detection.py` | `(xc, yc, a, b, theta)` per coin |
+| **3** | Ellipse detection | `src/ellipse_detection.py` | `Ellipse(xc, yc, a, b, theta)` per coin |
 | **4** | Classification | `src/coin_classification.py` | denomination per coin |
 
 `src/pipeline.py` chains the stages: `run_pipeline(image)` returns the
@@ -250,6 +250,7 @@ coin-counter/
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
+│   ├── structures.py                 # Data structures shared by the stages: Ellipse
 │   └── visualization.py              # Pipeline and per-coin match figures, annotated boxes
 ├── data/
 │   ├── references/                   # Single-coin reference images, one per denomination

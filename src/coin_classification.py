@@ -14,7 +14,7 @@ Pipeline:
        A large hue or saturation gap keeps only the bimetallic templates.
        The gradient pattern is then correlated against the soft templates.
 
-Ellipses are (xc, yc, a, b, theta).
+Ellipses are common.structures.Ellipse.
 """
 
 import cv2
@@ -23,11 +23,12 @@ import numpy as np
 from common.coins import BIMETALLIC
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_template_paths
+from common.structures import Ellipse
 
 logger = setup_logger(__name__)
 
 
-def ellipse_box(ellipse: tuple) -> list[float]:
+def ellipse_box(ellipse: Ellipse) -> list[float]:
     """
     Axis-aligned box around a rotated ellipse, COCO [x, y, w, h] in px.
     """
@@ -41,7 +42,7 @@ def ellipse_box(ellipse: tuple) -> list[float]:
     return [xc - half_w, yc - half_h, 2 * half_w, 2 * half_h]
 
 
-def crop_origin(ellipse: tuple) -> tuple[int, int]:
+def crop_origin(ellipse: Ellipse) -> tuple[int, int]:
     """
     Top-left corner (x0, y0) of the ellipse's crop. The image size only clips
     the right and bottom edges, so the ellipse alone fixes the origin.
@@ -50,16 +51,16 @@ def crop_origin(ellipse: tuple) -> tuple[int, int]:
     return max(0, int(np.floor(x))), max(0, int(np.floor(y)))
 
 
-def to_crop(ellipse: tuple) -> tuple:
+def to_crop(ellipse: Ellipse) -> Ellipse:
     """
     The same ellipse in the coordinates of its crop.
     """
     xc, yc, a, b, theta = ellipse
     x0, y0 = crop_origin(ellipse)
-    return (xc - x0, yc - y0, a, b, theta)
+    return Ellipse(xc - x0, yc - y0, a, b, theta)
 
 
-def crop_bounds(ellipse: tuple, shape: tuple) -> tuple[int, int, int, int] | None:
+def crop_bounds(ellipse: Ellipse, shape: tuple) -> tuple[int, int, int, int] | None:
     """
     Integer bounds (x0, y0, x1, y1) of the ellipse's box, clipped to an image
     of this shape, or None when the box falls outside the image.
@@ -76,7 +77,7 @@ def crop_bounds(ellipse: tuple, shape: tuple) -> tuple[int, int, int, int] | Non
 
 
 def _extract_crop(
-    image: np.ndarray, ellipse: tuple
+    image: np.ndarray, ellipse: Ellipse
 ) -> tuple[np.ndarray, tuple[int, int]] | None:
     """
     Cut the axis-aligned patch that bounds one ellipse.
@@ -107,8 +108,8 @@ def _extract_crop(
 def _mask_overlaps(
     crop: np.ndarray,
     origin: tuple[int, int],
-    ellipse: tuple,
-    others: list[tuple],
+    ellipse: Ellipse,
+    others: list[Ellipse],
 ) -> np.ndarray:
     """
     Zero pixels of this crop that fall inside any other ellipse.
@@ -128,11 +129,11 @@ def _mask_overlaps(
     return cv2.bitwise_and(crop, crop, mask=mask)
 
 
-def extract_crops(image: np.ndarray, ellipses: list[tuple]) -> list[dict]:
+def extract_crops(image: np.ndarray, ellipses: list[Ellipse]) -> list[dict]:
     """
     One coin record per ellipse inside the image; ellipses outside it are skipped.
 
-        ellipse    (xc, yc, a, b, theta) in the image; to_crop() gives it in the crop
+        ellipse    Ellipse in the image; to_crop() gives it in the crop
         crop       the patch, with other ellipses zeroed
     """
     log_phase_start(
@@ -232,11 +233,11 @@ class CoinClassifier:
         logger.info("")
         return templates
 
-    def _warp(self, crop: np.ndarray, ellipse: tuple) -> np.ndarray:
+    def _warp(self, crop: np.ndarray, ellipse: Ellipse) -> np.ndarray:
         """
         Warp one crop so its ellipse becomes a circle of the canonical size.
 
-        ellipse is in crop coordinates: (xc, yc, a, b, theta)
+        ellipse is in crop coordinates.
         """
         xc, yc, a, b, theta = ellipse
         radius = self._size / 2.0
@@ -453,11 +454,11 @@ class CoinClassifier:
             target,
         )
 
-    def _classify_one(self, crop: np.ndarray, ellipse: tuple) -> dict:
+    def _classify_one(self, crop: np.ndarray, ellipse: Ellipse) -> dict:
         """
         Warp one coin, choose the template group, and match it.
 
-        ellipse is in crop coordinates: (xc, yc, a, b, theta)
+        ellipse is in crop coordinates.
         """
         # Step 1: Warp the ellipse to a canonical circle
         warped = self._warp(crop, ellipse)

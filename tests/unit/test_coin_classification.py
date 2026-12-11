@@ -8,6 +8,7 @@ import pytest
 
 from common.coins import BIMETALLIC, DENOMINATIONS
 from common.paths import get_reference_path
+from common.structures import Ellipse
 from src.coin_classification import (
     CoinClassifier,
     crop_bounds,
@@ -45,7 +46,7 @@ def reference_coin(name, scale=0.86):
         key=cv2.contourArea,
     )
     (xc, yc), (width, height), angle = cv2.fitEllipse(contour)
-    ellipse = (
+    ellipse = Ellipse(
         float(xc),
         float(yc),
         scale * width / 2.0,
@@ -77,7 +78,7 @@ def test_rotated_crop_keeps_a_copy_and_the_shifted_ellipse():
     """
     image = np.full((220, 240, 3), 180, np.uint8)
     theta = np.deg2rad(40.0)
-    ellipse = (120.0, 110.0, 80.0, 30.0, theta)
+    ellipse = Ellipse(120.0, 110.0, 80.0, 30.0, theta)
     coins = extract_crops(image, [ellipse])
 
     coins[0]["crop"][0, 0] = 0
@@ -100,8 +101,8 @@ def test_clipped_crop_drops_an_ellipse_outside_the_image():
     The kept record still names its own ellipse.
     """
     image = np.full((100, 120, 3), 90, np.uint8)
-    clipped = (10.0, 60.0, 40.0, 25.0, 0.0)
-    outside = (-80.0, 60.0, 10.0, 10.0, 0.0)
+    clipped = Ellipse(10.0, 60.0, 40.0, 25.0, 0.0)
+    outside = Ellipse(-80.0, 60.0, 10.0, 10.0, 0.0)
     coins = extract_crops(image, [outside, clipped])
 
     assert len(coins) == 1
@@ -116,8 +117,8 @@ def test_overlap_zeros_the_other_ellipse():
     Pixels inside another ellipse are cleared. The rest of the crop stays.
     """
     image = np.full((200, 250, 3), 255, np.uint8)
-    left = (100.0, 100.0, 40.0, 40.0, 0.0)
-    right = (150.0, 100.0, 40.0, 40.0, 0.0)
+    left = Ellipse(100.0, 100.0, 40.0, 40.0, 0.0)
+    right = Ellipse(150.0, 100.0, 40.0, 40.0, 0.0)
     crop = extract_crops(image, [left, right])[0]["crop"]
 
     assert crop[40, 10].tolist() == [255, 255, 255]
@@ -126,11 +127,11 @@ def test_overlap_zeros_the_other_ellipse():
 
 def test_copied_ellipse_is_masked_too():
     """
-    A second tuple with the same numbers clears the face. The corner of the crop stays.
+    A second ellipse with the same numbers clears the face. The corner of the crop stays.
     """
     image = np.full((160, 160, 3), 255, np.uint8)
-    ellipse = (80.0, 80.0, 30.0, 30.0, 0.0)
-    copy = (ellipse[0], ellipse[1], ellipse[2], ellipse[3], ellipse[4])
+    ellipse = Ellipse(80.0, 80.0, 30.0, 30.0, 0.0)
+    copy = Ellipse(*ellipse)
     assert ellipse is not copy
     alone = extract_crops(image, [ellipse])[0]["crop"]
     both = extract_crops(image, [ellipse, copy])[0]["crop"]
@@ -172,7 +173,7 @@ def test_tiny_axis_returns_the_canonical_square():
     An axis below one pixel still warps to the canonical square.
     """
     crop = np.full((80, 80, 3), 30, np.uint8)
-    warped = CoinClassifier()._warp(crop, (40.0, 40.0, 0.1, 20.0, 0.4))
+    warped = CoinClassifier()._warp(crop, Ellipse(40.0, 40.0, 0.1, 20.0, 0.4))
 
     assert warped.shape == (100, 100, 3)
     assert warped.dtype == np.uint8
@@ -537,7 +538,7 @@ def test_smaller_canvas_resizes_the_templates():
     """
     coin = CoinClassifier(size=50)
     crop = np.full((40, 40, 3), 80, np.uint8)
-    warped = coin._warp(crop, (20.0, 20.0, 15.0, 15.0, 0.2))
+    warped = coin._warp(crop, Ellipse(20.0, 20.0, 15.0, 15.0, 0.2))
 
     assert len(coin._templates) == len(DENOMINATIONS)
     assert all(template.shape == (50, 50) for _, template in coin._templates)
@@ -549,8 +550,8 @@ def test_rotated_neighbour_zeros_its_own_pixels():
     A vertical neighbour clears the centre of a horizontal coin and leaves the side.
     """
     image = np.full((200, 200, 3), 255, np.uint8)
-    horizontal = (100.0, 100.0, 50.0, 20.0, 0.0)
-    vertical = (100.0, 100.0, 50.0, 20.0, np.pi / 2)
+    horizontal = Ellipse(100.0, 100.0, 50.0, 20.0, 0.0)
+    vertical = Ellipse(100.0, 100.0, 50.0, 20.0, np.pi / 2)
     crop = extract_crops(image, [horizontal, vertical])[0]["crop"]
 
     assert crop[20, 50].tolist() == [0, 0, 0]
@@ -577,7 +578,7 @@ def test_ellipse_box_follows_the_axes(theta, expected):
     """
     An unturned ellipse spans 2a by 2b; turned by 90 degrees, 2b by 2a.
     """
-    assert ellipse_box((100.0, 100.0, 30.0, 10.0, theta)) == pytest.approx(expected)
+    assert ellipse_box(Ellipse(100.0, 100.0, 30.0, 10.0, theta)) == pytest.approx(expected)
 
 
 def test_ellipse_box_of_a_circle_ignores_the_angle():
@@ -585,7 +586,7 @@ def test_ellipse_box_of_a_circle_ignores_the_angle():
     A circle has the same box at any angle.
     """
     for theta in (0.0, 0.4, 1.2, 2.5):
-        assert ellipse_box((50.0, 60.0, 20.0, 20.0, theta)) == pytest.approx(
+        assert ellipse_box(Ellipse(50.0, 60.0, 20.0, 20.0, theta)) == pytest.approx(
             [30.0, 40.0, 40.0, 40.0]
         )
 
@@ -594,7 +595,7 @@ def test_crop_origin_needs_only_the_ellipse():
     """
     The origin is the box corner, clamped at 0. It matches the clipped bounds for any image size.
     """
-    ellipse = (10.0, 50.0, 20.0, 20.0, 0.0)
+    ellipse = Ellipse(10.0, 50.0, 20.0, 20.0, 0.0)
     assert crop_origin(ellipse) == (0, 30)
     for shape in [(100, 200, 3), (60, 25, 3)]:
         bounds = crop_bounds(ellipse, shape)
@@ -607,5 +608,5 @@ def test_crop_bounds_clip_to_the_image():
     A box past the image edge is clipped; a box fully outside gives None.
     """
     shape = (100, 200, 3)
-    assert crop_bounds((10.0, 50.0, 20.0, 20.0, 0.0), shape) == (0, 30, 30, 70)
-    assert crop_bounds((-100.0, 50.0, 20.0, 20.0, 0.0), shape) is None
+    assert crop_bounds(Ellipse(10.0, 50.0, 20.0, 20.0, 0.0), shape) == (0, 30, 30, 70)
+    assert crop_bounds(Ellipse(-100.0, 50.0, 20.0, 20.0, 0.0), shape) is None

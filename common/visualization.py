@@ -238,7 +238,7 @@ class PipelineVisualizer:
             original_img:  BGR image
             denoised_img:  BGR image passed to the edge detector
             edges:         Contours, each an array of (x, y) points
-            ellipses:      (xc, yc, a, b, theta) in radians
+            ellipses:      Ellipse list, see common/structures.py
             warped:        Classification results, one dict per coin
         """
         self._image_name = image_name
@@ -255,8 +255,8 @@ class PipelineVisualizer:
         """
         height = self._original_img.shape[0]
         rows = []
-        for _xc, yc, semi_major, semi_minor, theta in self._ellipses or []:
-            half = np.hypot(semi_major * np.sin(theta), semi_minor * np.cos(theta))
+        for _xc, yc, a, b, theta in self._ellipses or []:
+            half = np.hypot(a * np.sin(theta), b * np.cos(theta))
             rows.extend((yc - half, yc + half))
         if not rows:
             for edge in self._edges or []:
@@ -287,14 +287,14 @@ class PipelineVisualizer:
         Each ellipse in its own color, on a copy of the original image.
         """
         overlay = self._original_img.copy()
-        for index, (xc, yc, semi_major, semi_minor, theta) in enumerate(
+        for index, (xc, yc, a, b, theta) in enumerate(
             self._ellipses or []
         ):
             color = _bgr(_ELLIPSE_COLORS[index % len(_ELLIPSE_COLORS)])
             cv2.ellipse(
                 overlay,
                 (round(xc), round(yc)),
-                (round(semi_major), round(semi_minor)),
+                (round(a), round(b)),
                 float(np.degrees(theta)),
                 0,
                 360,
