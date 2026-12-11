@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from common.coins import DENOMINATIONS
-from common.structures import BoxedCoin, COCOBox, ImageCoins
+from common.structures import BoxedCoin, COCOBox, ImageRecord
 
 OBJECTS = pa.struct(
     [
@@ -83,9 +83,9 @@ def validate(table: pa.Table) -> None:
                 raise ValueError(f"{name}: area {area} does not fit box {bbox}")
 
 
-def from_row(row: dict) -> ImageCoins:
+def from_row(row: dict) -> ImageRecord:
     """
-    Parse one table row into an ImageCoins, one BoxedCoin per coin.
+    Parse one table row into an ImageRecord, one BoxedCoin per coin.
     """
     objects = row["objects"]
     coins = [
@@ -94,7 +94,7 @@ def from_row(row: dict) -> ImageCoins:
             objects["id"], objects["bbox"], objects["area"], objects["category"]
         )
     ]
-    return ImageCoins(
+    return ImageRecord(
         image_id=row["image_id"],
         file_name=row["file_name"],
         width=row["width"],
@@ -103,27 +103,27 @@ def from_row(row: dict) -> ImageCoins:
     )
 
 
-def to_row(image: ImageCoins) -> dict:
+def to_row(record: ImageRecord) -> dict:
     """
-    Serialise one ImageCoins into a table row, coins split into parallel lists.
+    Serialise one ImageRecord into a table row, coins split into parallel lists.
     """
     return {
-        "image_id": image.image_id,
-        "file_name": image.file_name,
-        "width": image.width,
-        "height": image.height,
+        "image_id": record.image_id,
+        "file_name": record.file_name,
+        "width": record.width,
+        "height": record.height,
         "objects": {
-            "id": [coin.id for coin in image.coins],
-            "bbox": [list(coin.bbox) for coin in image.coins],
-            "area": [coin.area for coin in image.coins],
-            "category": [coin.category for coin in image.coins],
+            "id": [coin.id for coin in record.coins],
+            "bbox": [list(coin.bbox) for coin in record.coins],
+            "area": [coin.area for coin in record.coins],
+            "category": [coin.category for coin in record.coins],
         },
     }
 
 
-def read_images(path: Path) -> list[ImageCoins]:
+def read_images(path: Path) -> list[ImageRecord]:
     """
-    Read a labels or predictions parquet file, validate it, one ImageCoins per row.
+    Read a labels or predictions parquet file, validate it, one ImageRecord per row.
     """
     table = pq.read_table(path)
     validate(table)

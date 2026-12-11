@@ -7,7 +7,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from common.paths import get_annotations_path
-from common.structures import BoxedCoin, COCOBox, ImageCoins
+from common.structures import BoxedCoin, COCOBox, ImageRecord
 from evaluation.schema import (
     SCHEMA,
     from_row,
@@ -21,7 +21,7 @@ def image(category=0, bbox=COCOBox(10.0, 20.0, 30.0, 40.0)):
     One image of 100x100 with one coin.
     """
     coin = BoxedCoin(id=1, bbox=bbox, area=bbox.w * bbox.h, category=category)
-    return ImageCoins(image_id=1, file_name="001.jpg", width=100, height=100, coins=[coin])
+    return ImageRecord(image_id=1, file_name="001.jpg", width=100, height=100, coins=[coin])
 
 
 def table(*images):
@@ -44,7 +44,7 @@ def test_rows_survive_the_round_trip():
 
 
 def test_image_without_coins_has_empty_lists():
-    empty = ImageCoins(image_id=2, file_name="002.jpg", width=100, height=100, coins=[])
+    empty = ImageRecord(image_id=2, file_name="002.jpg", width=100, height=100, coins=[])
     row = to_row(empty)
 
     assert all(values == [] for values in row["objects"].values())
