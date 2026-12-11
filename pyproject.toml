@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "opencv-python",
     "scikit-image>=0.26",
-    "numpy",
+    "numpy<2.5",  # scikit-image 0.26 ellipse fitting fails on NumPy 2.5
     "matplotlib",
     "pywavelets",
 ]
