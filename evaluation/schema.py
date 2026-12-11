@@ -76,7 +76,8 @@ def validate(table: pa.Table) -> None:
             x, y, w, h = bbox
             if w <= 0 or h <= 0:
                 raise ValueError(f"{name}: box {bbox} has no area")
-            if x < 0 or y < 0 or x + w > row["width"] or y + h > row["height"]:
+            # float32 rounding can push a clipped edge slightly past the image
+            if x < 0 or y < 0 or x + w > row["width"] + 1e-3 or y + h > row["height"] + 1e-3:
                 raise ValueError(f"{name}: box {bbox} lies outside the image")
             # float32 rounding can push area slightly above w * h
             if not 0 < area <= w * h * (1 + 1e-6):
