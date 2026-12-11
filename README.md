@@ -250,7 +250,7 @@ coin-counter/
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
-│   ├── structures.py                 # Data structures shared by the stages: Ellipse, Coin, CoinDescriptors
+│   ├── structures.py                 # Data structures: Ellipse, COCOBox, Coin, CoinDescriptors, BoxedCoin, ImageCoins
 │   └── visualization.py              # Pipeline and per-coin match figures, annotated boxes
 ├── data/
 │   ├── references/                   # Single-coin reference images, one per denomination
