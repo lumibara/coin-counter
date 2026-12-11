@@ -74,7 +74,7 @@ docs/_build/
 
 # PyBuilder
 .pybuilder/
-target/
+/target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
@@ -222,7 +222,7 @@ __marimo__/
 # Project additions
 
 # Raw and processed data
-data/target/
+data/target/images/
 outputs/
 *.zip
 *.tar.gz

@@ -17,6 +17,7 @@ import numpy as np
 import pywt
 
 from common.logger import log_phase_start, setup_logger
+from common.structures import Coin
 
 logger = setup_logger(__name__)
 
@@ -50,7 +51,9 @@ class ImageDenoiser:
         # Step 3: Estimate spike noise density
         img_float = gray.astype(float)
         local_mean = cv2.blur(img_float, (5, 5))
-        local_std = cv2.blur((img_float - local_mean) ** 2, (5, 5)) ** 0.5
+        local_var = cv2.blur((img_float - local_mean) ** 2, (5, 5))
+        # Box-filter rounding can leave tiny negative variances on flat patches
+        local_std = np.sqrt(np.maximum(local_var, 0.0))
 
         spikes = np.abs(img_float - local_mean) > 3.0 * (local_std + 1e-6)
         density = float(spikes.mean())
@@ -183,9 +186,9 @@ class ImageDenoiser:
 
         return processed
 
-    def clean_crops(self, crops):
+    def clean_crops(self, coins: list[Coin]) -> list[Coin]:
         """
-        Light-denoise each classification crop.
+        Light-denoise the crop of each coin, in place.
 
         Second of the three classification stages.
         """
@@ -195,16 +198,15 @@ class ImageDenoiser:
             description="Light denoise of ellipse crops before matching.",
         )
 
-        n = len(crops)
-        logger.info(f"Denoising {len(crops)} crop(s) for classification...")
+        n = len(coins)
+        logger.info(f"Denoising {n} crop(s) for classification...")
         logger.info("")
 
-        cleaned = []
-        for i, crop in enumerate(crops, start=1):
-            h, w = crop.shape[:2]
+        for i, coin in enumerate(coins, start=1):
+            h, w = coin.crop.shape[:2]
             label = f"Crop {i}/{n} ({w}x{h})"
-            cleaned.append(self.for_classifier(crop, label=label))
+            coin.crop = self.for_classifier(coin.crop, label=label)
 
-        logger.info(f"SUCCESS! Denoised {len(cleaned)} crop(s) for classification.")
+        logger.info(f"SUCCESS! Denoised {n} crop(s) for classification.")
         logger.info("")
-        return cleaned
+        return coins
