@@ -23,14 +23,14 @@ import numpy as np
 from common.coins import BIMETALLIC
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_template_paths
-from common.structures import Coin, CoinDescriptors, Ellipse
+from common.structures import COCOBox, Coin, CoinDescriptors, Ellipse
 
 logger = setup_logger(__name__)
 
 
-def ellipse_box(ellipse: Ellipse) -> list[float]:
+def ellipse_box(ellipse: Ellipse) -> COCOBox:
     """
-    Axis-aligned box around a rotated ellipse, COCO [x, y, w, h] in px.
+    Axis-aligned box around a rotated ellipse.
     """
     xc, yc, a, b, theta = ellipse
     cos_t = np.cos(theta)
@@ -39,7 +39,7 @@ def ellipse_box(ellipse: Ellipse) -> list[float]:
     # The furthest point in x is at sqrt((a cos)^2 + (b sin)^2), in y with sin and cos swapped
     half_w = float(np.hypot(a * cos_t, b * sin_t))
     half_h = float(np.hypot(a * sin_t, b * cos_t))
-    return [xc - half_w, yc - half_h, 2 * half_w, 2 * half_h]
+    return COCOBox(xc - half_w, yc - half_h, 2 * half_w, 2 * half_h)
 
 
 def crop_origin(ellipse: Ellipse) -> tuple[int, int]:

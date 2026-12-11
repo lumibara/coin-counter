@@ -8,7 +8,7 @@ import pytest
 
 from common.coins import BIMETALLIC, DENOMINATIONS
 from common.paths import get_reference_path
-from common.structures import Ellipse
+from common.structures import COCOBox, Ellipse
 from src.coin_classification import (
     CoinClassifier,
     crop_bounds,
@@ -590,6 +590,17 @@ def test_ellipse_box_of_a_circle_ignores_the_angle():
         assert ellipse_box(Ellipse(50.0, 60.0, 20.0, 20.0, theta)) == pytest.approx(
             [30.0, 40.0, 40.0, 40.0]
         )
+
+
+def test_ellipse_box_is_a_coco_box_around_the_center():
+    """
+    The box has named fields, and its center is the ellipse center.
+    """
+    box = ellipse_box(Ellipse(50.0, 60.0, 20.0, 10.0, 0.0))
+
+    assert isinstance(box, COCOBox)
+    assert (box.x, box.y, box.w, box.h) == pytest.approx((30.0, 50.0, 40.0, 20.0))
+    assert box.center == pytest.approx((50.0, 60.0))
 
 
 def test_crop_origin_needs_only_the_ellipse():
