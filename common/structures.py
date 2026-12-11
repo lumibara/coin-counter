@@ -1,5 +1,24 @@
 """
 Data structures shared by the pipeline stages and the evaluation.
+
+Pipeline, in memory: run_pipeline() returns one Coin per detected coin
+
+    Coin
+    ├── ellipse        Ellipse
+    ├── crop           image patch
+    ├── name           denomination
+    └── descriptors    CoinDescriptors, read by the figures only
+
+Files, labels and predictions: one ImageCoins per parquet row
+
+    ImageCoins
+    ├── image_id, file_name, width, height
+    └── coins          list of BoxedCoin
+                       ├── id, area, category
+                       └── bbox    COCOBox
+
+A Coin becomes a BoxedCoin through ellipse_box(coin.ellipse), which gives its COCOBox.
+evaluation/schema.py converts ImageCoins to and from parquet rows.
 """
 
 from dataclasses import dataclass
@@ -16,7 +35,7 @@ class Ellipse(NamedTuple):
     xc: float  # centre, x
     yc: float  # centre, y
     a: float  # semi-major axis
-    b: float  # semi-minor theta
+    b: float  # semi-minor axis
     theta: float  # angle, radians
 
 
