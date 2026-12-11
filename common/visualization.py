@@ -234,18 +234,18 @@ class PipelineVisualizer:
     ):
         """
         Args:
+            image_name:    Stem of the saved file
             original_img:  BGR image
             denoised_img:  BGR image passed to the edge detector
             edges:         Contours, each an array of (x, y) points
             ellipses:      (xc, yc, a, b, theta) in radians
-            image_name:    Stem of the saved file
             warped:        Classification results, one dict per coin
         """
+        self._image_name = image_name
         self._original_img = original_img
         self._denoised_img = denoised_img
         self._edges = edges
         self._ellipses = ellipses
-        self._image_name = image_name
         self._warped = warped or []
 
     def _row_span(self):

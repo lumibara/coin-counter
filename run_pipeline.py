@@ -76,11 +76,11 @@ def main():
     # Step 4: Optional figures
     if args.visualization:
         visualizer = PipelineVisualizer(
+            image_name=image_path.stem,
             original_img=image,
             denoised_img=result.denoised,
             edges=result.edges,
             ellipses=result.ellipses,
-            image_name=image_path.stem,
             warped=result.coins,
         )
         visualizer.show()
