@@ -354,7 +354,7 @@ def test_equal_copies_of_a_template_keep_the_first_name():
     ten = dict(loaded)["10cent"]
     coin._templates = [("10cent", ten), ("50cent", ten.copy())]
     warped = np.zeros((100, 100, 3), np.uint8)
-    name, score, names, scores, *_ = coin._match(warped, only_euro=False)
+    name, names, scores, *_ = coin._match(warped, only_euro=False)
     coin._templates = [
         (label, template) for label, template in loaded if label not in _EUROS
     ]
@@ -363,12 +363,11 @@ def test_equal_copies_of_a_template_keep_the_first_name():
     assert name == "10cent"
     assert names == ["10cent", "50cent"]
     assert scores[0] == pytest.approx(scores[1])
-    assert score == pytest.approx(
+    assert scores[0] == pytest.approx(
         coin._correlate(coin._magnitude_map(warped[:, :, 0]), ten), abs=1e-6
     )
     assert empty[0] is None
-    assert empty[1] == -1.0
-    assert empty[2] == []
+    assert empty[1] == []
 
 
 def test_classify_adds_the_match_to_each_record():
@@ -386,7 +385,6 @@ def test_classify_adds_the_match_to_each_record():
         "ellipse",
         "crop",
         "name",
-        "score",
         "names",
         "scores",
         "angle_scores",
@@ -442,19 +440,23 @@ def test_reference_coins_keep_their_name():
 
 def test_refined_angle_is_scored_again():
     """
-    A 2cent image turned by 12 degrees is still 2cent. The stored score is higher than every 5 degree sample.
+    A 2cent image turned by 12 degrees gets the same name as the original.
+    Its 2cent score, taken at the refined angle, is higher than every 5 degree sample.
     """
     coin = CoinClassifier()
     image, ellipse = reference_coin("2cent")
-    turned = coin._rotate(coin._warp(image, ellipse), 12)
-    name, score, names, scores, angle_scores, best_angles, _, _ = coin._match(
+    original = coin._warp(image, ellipse)
+    turned = coin._rotate(original, 12)
+
+    original_name, *_ = coin._match(original, only_euro=False)
+    turned_name, names, scores, angle_scores, best_angles, _, _ = coin._match(
         turned, only_euro=False
     )
     index = names.index("2cent")
 
-    assert name == "2cent"
+    assert turned_name == original_name == "2cent"
     assert abs(best_angles[index] - 12.0) < 1.0
-    assert score > max(angle_scores[index])
+    assert scores[index] > max(angle_scores[index])
 
 
 def test_angle_grid_stops_at_the_endpoint():
@@ -464,7 +466,7 @@ def test_angle_grid_stops_at_the_endpoint():
     coin = CoinClassifier()
     image, ellipse = reference_coin("2cent")
     turned = coin._rotate(coin._warp(image, ellipse), -2)
-    name, _, names, _, angle_scores, best_angles, _, _ = coin._match(
+    name, names, _, angle_scores, best_angles, _, _ = coin._match(
         turned, only_euro=False
     )
     index = names.index("2cent")

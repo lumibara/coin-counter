@@ -8,7 +8,7 @@ Each coin is one dict, built up stage by stage:
 
     ellipse        Ellipse in the image, see common/structures.py
     crop           the denoised patch the coin was classified from
-    name, score    the denomination and its match score
+    name           the denomination
     names, scores, best_angles, image (the warp), map, hist_*    how it was decided
 """
 

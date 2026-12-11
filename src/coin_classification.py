@@ -413,7 +413,7 @@ class CoinClassifier:
         Score every template over the angle grid, then rescore at the refined angle.
 
         only_euro keeps the bimetallic templates and skips the rest.
-        Returns the best name and score, the per-template detail, and the query map.
+        Returns the best name, the per-template detail, and the query map.
         """
         target = self._magnitude_map(cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY))
         best_name, best_score = None, -1.0
@@ -445,7 +445,6 @@ class CoinClassifier:
 
         return (
             best_name,
-            best_score,
             names,
             scores,
             angle_scores,
@@ -477,7 +476,6 @@ class CoinClassifier:
         # Step 3: Correlate the gradient pattern against the templates
         (
             name,
-            score,
             names,
             scores,
             angle_scores,
@@ -485,11 +483,10 @@ class CoinClassifier:
             aligned_refs,
             magnitude,
         ) = self._match(warped, only_euro=only_euro)
-        logger.info(f"  Match: {name}  score={score:.3f}")
+        logger.info(f"  Match: {name}")
 
         return {
             "name": name,
-            "score": score,
             "names": names,
             "scores": scores,
             "angle_scores": angle_scores,
