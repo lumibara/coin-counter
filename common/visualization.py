@@ -1,8 +1,8 @@
 """
 Figures for the detection pipeline and for the per-coin match.
 
-PipelineVisualizer takes BGR images. CoinMatchVisualizer takes one
-classification dict per coin; the warp image in that dict is BGR.
+PipelineVisualizer takes BGR images and the classified coins.
+CoinMatchVisualizer takes the classified coins and draws their descriptors.
 Both save a PNG under outputs/ and do not open a window.
 """
 
@@ -18,6 +18,7 @@ from matplotlib.patches import Circle
 from common.coins import DENOMINATIONS
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_outputs_dir
+from common.structures import Coin
 
 logger = setup_logger(__name__)
 
@@ -61,13 +62,6 @@ def _contours(edges):
     return prepared
 
 
-def _record(coin):
-    """
-    A classification result is a dict. Anything else has no fields.
-    """
-    return coin if isinstance(coin, dict) else {}
-
-
 def _rgb(image):
     """
     BGR uint8 image as RGB for matplotlib.
@@ -88,8 +82,8 @@ def _max_score_bars(ax, coin, winner_color):
     One bar per denomination. The score is written inside a bar that is tall enough.
     The tallest bar is the winner.
     """
-    record = _record(coin)
-    by_name = dict(zip(record.get("names") or [], record.get("scores") or []))
+    descriptors = coin.descriptors if coin else None
+    by_name = dict(zip(descriptors.names, descriptors.scores)) if descriptors else {}
     values = [float(by_name.get(name, 0.0)) for name in DENOMINATIONS]
     colors = ["0.75"] * len(values)
     if values and max(values) > 0:
@@ -131,11 +125,9 @@ def _plot_hsv(ax, coin):
     """
     Inner and outer H, S, V histograms. Hue annotations are on 0-180.
     """
-    record = _record(coin)
-    inner = record.get("hist_inner_hsv")
-    outer = record.get("hist_outer_hsv")
-    if inner is None or outer is None:
+    if coin is None or coin.descriptors is None:
         return
+    inner, outer = coin.descriptors.hist_inner, coin.descriptors.hist_outer
 
     xs = np.linspace(0, 255, inner.shape[1])
     for channel in range(3):
@@ -230,7 +222,7 @@ class PipelineVisualizer:
     """
 
     def __init__(
-        self, original_img, denoised_img, edges, ellipses, image_name, warped=None
+        self, original_img, denoised_img, edges, ellipses, image_name, coins=None
     ):
         """
         Args:
@@ -239,14 +231,14 @@ class PipelineVisualizer:
             denoised_img:  BGR image passed to the edge detector
             edges:         Contours, each an array of (x, y) points
             ellipses:      Ellipse list, see common/structures.py
-            warped:        Classification results, one dict per coin
+            coins:         Classified coins
         """
         self._image_name = image_name
         self._original_img = original_img
         self._denoised_img = denoised_img
         self._edges = edges
         self._ellipses = ellipses
-        self._warped = warped or []
+        self._coins: list[Coin] = coins or []
 
     def _row_span(self):
         """
@@ -287,9 +279,7 @@ class PipelineVisualizer:
         Each ellipse in its own color, on a copy of the original image.
         """
         overlay = self._original_img.copy()
-        for index, (xc, yc, a, b, theta) in enumerate(
-            self._ellipses or []
-        ):
+        for index, (xc, yc, a, b, theta) in enumerate(self._ellipses or []):
             color = _bgr(_ELLIPSE_COLORS[index % len(_ELLIPSE_COLORS)])
             cv2.ellipse(
                 overlay,
@@ -307,21 +297,18 @@ class PipelineVisualizer:
         """
         Warp, gradient map, and one bar per denomination for one coin.
         """
-        coin = self._warped[index] if index < len(self._warped) else None
-        record = _record(coin)
-        image = record.get("image") if isinstance(coin, dict) else coin
-        title = record.get("name", f"Coin {index + 1}")
+        coin = self._coins[index] if index < len(self._coins) else None
+        descriptors = coin.descriptors if coin else None
+        title = (coin.name if coin else None) or f"Coin {index + 1}"
         color = _ELLIPSE_COLORS[index % len(_ELLIPSE_COLORS)]
 
         ax_coin = fig.add_subplot(grid[index, 0])
         ax_map = fig.add_subplot(grid[index, 1])
         ax_scores = fig.add_subplot(grid[index, 2])
 
-        if image is not None:
-            ax_coin.imshow(_rgb(image))
-        magnitude = record.get("map")
-        if magnitude is not None:
-            ax_map.imshow(magnitude, cmap="gray", vmin=0, vmax=1)
+        if descriptors is not None:
+            ax_coin.imshow(_rgb(descriptors.warped))
+            ax_map.imshow(descriptors.magnitude, cmap="gray", vmin=0, vmax=1)
         _max_score_bars(ax_scores, coin, color)
 
         _off(ax_coin, title, pad=2, color=color, fontsize=9)
@@ -338,7 +325,7 @@ class PipelineVisualizer:
         )
         logger.info("# Starting drawing...")
 
-        n_coins = max(len(self._warped), 1)
+        n_coins = max(len(self._coins), 1)
         y0, y1 = self._row_span()
         span = max(y1 - y0, 1)
         width = self._original_img.shape[1]
@@ -410,11 +397,11 @@ class CoinMatchVisualizer:
     def __init__(self, coins, image_name, references=None):
         """
         Args:
-            coins:        Classification results, one dict per coin
+            coins:        Classified coins
             image_name:   Stem of the saved file
             references:   Optional (name, image) pairs for the top row
         """
-        self._coins = coins or []
+        self._coins: list[Coin] = coins or []
         self._image_name = image_name
         self._references = references or []
 
@@ -439,32 +426,19 @@ class CoinMatchVisualizer:
             ax.imshow(image, cmap="gray", vmin=0, vmax=1)
             _off(ax, name, fontsize=8)
 
-    def _template_cell(self, fig, cell, coin, index):
+    def _template_cell(self, fig, cell, coin: Coin, descriptors, index):
         """
         Aligned template above its score-versus-angle curve.
         """
-        record = _record(coin)
-        names = record.get("names", [])
-        angle_scores = record.get("angle_scores") or []
-        aligned = record.get("aligned_refs") or []
-        best_angles = record.get("best_angles") or []
-        js_scores = record.get("js_scores") or []
-        if index >= len(angle_scores):
-            return
-
-        series = angle_scores[index]
-        name = names[index] if index < len(names) else str(index)
-        winner = name == record.get("name")
+        series = descriptors.angle_scores[index]
+        name = descriptors.names[index]
+        winner = name == coin.name
         color = "tab:orange" if winner else "tab:gray"
-        angle = best_angles[index] if index < len(best_angles) else 0
-        label = f"{name} @ {angle} deg"
-        if index < len(js_scores) and js_scores[index] is not None:
-            label = f"{name} @ {angle}\nd {js_scores[index]:.3f}"
+        label = f"{name} @ {descriptors.best_angles[index]} deg"
 
         ax_ref = fig.add_subplot(cell[0, 0])
         ax_score = fig.add_subplot(cell[1, 0])
-        if index < len(aligned):
-            ax_ref.imshow(aligned[index], cmap="gray", vmin=0, vmax=1)
+        ax_ref.imshow(descriptors.aligned_refs[index], cmap="gray", vmin=0, vmax=1)
         _off(ax_ref, label, fontsize=7, color="tab:orange" if winner else "black")
 
         angles = list(range(0, 5 * len(series), 5))
@@ -479,38 +453,32 @@ class CoinMatchVisualizer:
         Warp with the region circles, gradient map, HSV, and one cell per template.
         """
         coin = self._coins[index] if index < len(self._coins) else None
-        record = _record(coin)
+        descriptors = coin.descriptors if coin else None
         ax_coin = fig.add_subplot(grid[index, 0])
         ax_map = fig.add_subplot(grid[index, 1])
         ax_hsv = fig.add_subplot(grid[index, 2])
 
-        image = record.get("image")
-        if image is not None:
-            ax_coin.imshow(_rgb(image))
-            _region_circles(
-                ax_coin, image, record.get("region_fracs", (0.7, 0.85, 0.95))
-            )
-        magnitude = record.get("map")
-        if magnitude is not None:
-            ax_map.imshow(magnitude, cmap="gray", vmin=0, vmax=1)
+        if descriptors is not None:
+            ax_coin.imshow(_rgb(descriptors.warped))
+            _region_circles(ax_coin, descriptors.warped, descriptors.region_fracs)
+            ax_map.imshow(descriptors.magnitude, cmap="gray", vmin=0, vmax=1)
         _plot_hsv(ax_hsv, coin)
 
-        _off(ax_coin, record.get("name", f"coin {index + 1}"), fontsize=9)
+        _off(ax_coin, (coin.name if coin else None) or f"coin {index + 1}", fontsize=9)
         _off(ax_map, "map", fontsize=8)
         ax_hsv.set_title("HSV inner / outer", fontsize=8)
         ax_hsv.tick_params(labelsize=5)
 
-        angle_scores = record.get("angle_scores")
-        if not angle_scores:
+        if coin is None or descriptors is None:
             return
-        for template_index in range(len(angle_scores)):
+        for template_index in range(len(descriptors.names)):
             cell = grid[index, 3 + template_index].subgridspec(
                 2,
                 1,
                 height_ratios=[1.2, 1],
                 hspace=0.05,
             )
-            self._template_cell(fig, cell, coin, template_index)
+            self._template_cell(fig, cell, coin, descriptors, template_index)
 
     def show(self):
         """

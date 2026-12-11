@@ -64,10 +64,10 @@ def test_each_coin_carries_its_ellipse_and_crop(classifier):
     result = run_pipeline(image, classifier)
 
     assert len(result.coins) == 2
-    assert [coin["ellipse"] for coin in result.coins] == result.ellipses
+    assert [coin.ellipse for coin in result.coins] == result.ellipses
     for (x, y), radius in drawn:
-        coin = nearest(result.coins, x, y, lambda c: c["ellipse"][:2])
-        height, width = coin["crop"].shape[:2]
+        coin = nearest(result.coins, x, y, lambda c: c.ellipse[:2])
+        height, width = coin.crop.shape[:2]
         assert abs(width - 2 * radius) < 6 and abs(height - 2 * radius) < 6
 
 
@@ -94,4 +94,4 @@ def test_reference_image_keeps_its_name(classifier, name):
 
     assert len(result.ellipses) == 1
     assert len(result.coins) == 1
-    assert result.coins[0]["name"] == name
+    assert result.coins[0].name == name

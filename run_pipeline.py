@@ -69,7 +69,7 @@ def main():
     result = run_pipeline(image)
 
     # Step 3: Total amount
-    cents = total_cents([coin["name"] for coin in result.coins])
+    cents = total_cents([coin.name for coin in result.coins])
     logger.info(f"# Total amount: {cents // 100}.{cents % 100:02d} euro")
     logger.info("")
 
@@ -81,7 +81,7 @@ def main():
             denoised_img=result.denoised,
             edges=result.edges,
             ellipses=result.ellipses,
-            warped=result.coins,
+            coins=result.coins,
         )
         visualizer.show()
 

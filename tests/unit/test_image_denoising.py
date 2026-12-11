@@ -5,6 +5,7 @@ Tests for ImageDenoiser.
 import cv2
 import numpy as np
 
+from common.structures import Coin, Ellipse
 from src.image_denoising import ImageDenoiser
 
 
@@ -146,17 +147,17 @@ def test_for_classifier_keeps_more_detail_than_for_edges():
 
 def test_clean_crops_preserves_count_and_shape():
     """
-    Each record keeps its fields and gets a denoised crop of the same shape. An empty list stays empty.
+    Each coin keeps its ellipse and gets a denoised crop of the same shape. An empty list stays empty.
     """
     image = step_with_noise()
     denoiser = ImageDenoiser(image)
     crops = [image[:20, :20].copy(), image[:30, :40].copy()]
-    coins = [{"ellipse": index, "crop": crop} for index, crop in enumerate(crops)]
+    coins = [Coin(Ellipse(index, 0, 1, 1, 0), crop) for index, crop in enumerate(crops)]
 
     cleaned = denoiser.clean_crops(coins)
 
-    assert [coin["ellipse"] for coin in cleaned] == [0, 1]
+    assert [coin.ellipse.xc for coin in cleaned] == [0, 1]
     for coin, crop in zip(cleaned, crops):
-        assert coin["crop"].shape == crop.shape
-        assert not np.array_equal(coin["crop"], crop)
+        assert coin.crop.shape == crop.shape
+        assert not np.array_equal(coin.crop, crop)
     assert denoiser.clean_crops([]) == []

@@ -31,14 +31,15 @@ def rotated_arc(center, semi_major, semi_minor, angle, start, end, shift, delta=
     An arc of a rotated ellipse, then moved by shift. Angles are in degrees.
     """
     cx, cy = center
-    points = cv2.ellipse2Poly(
+    poly = cv2.ellipse2Poly(
         (int(cx), int(cy)),
         (int(semi_major), int(semi_minor)),
         angle,
         start,
         end,
         delta,
-    ).astype(np.float32)
+    )
+    points = np.asarray(poly, np.float32)
     points[:, 0] += shift[0]
     points[:, 1] += shift[1]
     return points

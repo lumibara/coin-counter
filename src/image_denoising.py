@@ -17,6 +17,7 @@ import numpy as np
 import pywt
 
 from common.logger import log_phase_start, setup_logger
+from common.structures import Coin
 
 logger = setup_logger(__name__)
 
@@ -185,9 +186,9 @@ class ImageDenoiser:
 
         return processed
 
-    def clean_crops(self, coins: list[dict]) -> list[dict]:
+    def clean_crops(self, coins: list[Coin]) -> list[Coin]:
         """
-        Light-denoise the "crop" of each coin record, in place.
+        Light-denoise the crop of each coin, in place.
 
         Second of the three classification stages.
         """
@@ -202,9 +203,9 @@ class ImageDenoiser:
         logger.info("")
 
         for i, coin in enumerate(coins, start=1):
-            h, w = coin["crop"].shape[:2]
+            h, w = coin.crop.shape[:2]
             label = f"Crop {i}/{n} ({w}x{h})"
-            coin["crop"] = self.for_classifier(coin["crop"], label=label)
+            coin.crop = self.for_classifier(coin.crop, label=label)
 
         logger.info(f"SUCCESS! Denoised {n} crop(s) for classification.")
         logger.info("")

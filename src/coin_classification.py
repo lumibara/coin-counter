@@ -23,7 +23,7 @@ import numpy as np
 from common.coins import BIMETALLIC
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_template_paths
-from common.structures import Ellipse
+from common.structures import Coin, CoinDescriptors, Ellipse
 
 logger = setup_logger(__name__)
 
@@ -129,12 +129,11 @@ def _mask_overlaps(
     return cv2.bitwise_and(crop, crop, mask=mask)
 
 
-def extract_crops(image: np.ndarray, ellipses: list[Ellipse]) -> list[dict]:
+def extract_crops(image: np.ndarray, ellipses: list[Ellipse]) -> list[Coin]:
     """
-    One coin record per ellipse inside the image; ellipses outside it are skipped.
+    One Coin per ellipse inside the image; ellipses outside it are skipped.
 
-        ellipse    Ellipse in the image; to_crop() gives it in the crop
-        crop       the patch, with other ellipses zeroed
+    to_crop() gives the coin's ellipse in the coordinates of its crop.
     """
     log_phase_start(
         logger=logger,
@@ -151,10 +150,7 @@ def extract_crops(image: np.ndarray, ellipses: list[Ellipse]) -> list[dict]:
             continue
         crop, origin = result
         coins.append(
-            {
-                "ellipse": ellipse,
-                "crop": _mask_overlaps(crop, origin, ellipse, ellipses),
-            }
+            Coin(ellipse=ellipse, crop=_mask_overlaps(crop, origin, ellipse, ellipses))
         )
 
     skipped = len(ellipses) - len(coins)
@@ -453,12 +449,13 @@ class CoinClassifier:
             target,
         )
 
-    def _classify_one(self, crop: np.ndarray, ellipse: Ellipse) -> dict:
+    def _classify_one(self, coin: Coin) -> None:
         """
-        Warp one coin, choose the template group, and match it.
+        Warp one coin, choose the template group, match it, and fill in
+        its name and descriptors.
+        """
+        crop, ellipse = coin.crop, to_crop(coin.ellipse)
 
-        ellipse is in crop coordinates.
-        """
         # Step 1: Warp the ellipse to a canonical circle
         warped = self._warp(crop, ellipse)
         logger.info(f"  Warped to {warped.shape[1]}x{warped.shape[0]}")
@@ -485,29 +482,23 @@ class CoinClassifier:
         ) = self._match(warped, only_euro=only_euro)
         logger.info(f"  Match: {name}")
 
-        return {
-            "name": name,
-            "names": names,
-            "scores": scores,
-            "angle_scores": angle_scores,
-            "best_angles": best_angles,
-            "aligned_refs": aligned_refs,
-            "image": warped,
-            "map": magnitude,
-            "hist_inner_hsv": hist_inner,
-            "hist_outer_hsv": hist_outer,
-            "region_fracs": (
-                self._inner_frac,
-                self._annulus_inner,
-                self._annulus_outer,
-            ),
-        }
+        coin.name = name
+        coin.descriptors = CoinDescriptors(
+            warped=warped,
+            magnitude=magnitude,
+            hist_inner=hist_inner,
+            hist_outer=hist_outer,
+            region_fracs=(self._inner_frac, self._annulus_inner, self._annulus_outer),
+            names=names,
+            scores=scores,
+            angle_scores=angle_scores,
+            best_angles=best_angles,
+            aligned_refs=aligned_refs,
+        )
 
-    def classify(self, coins: list[dict]) -> list[dict]:
+    def classify(self, coins: list[Coin]) -> list[Coin]:
         """
-        Classify each coin record from its "crop" and "ellipse".
-
-        Adds the name, the scores and the match statistics to each record.
+        Classify each coin from its crop and ellipse, in place.
         """
         log_phase_start(
             logger=logger,
@@ -519,9 +510,10 @@ class CoinClassifier:
         logger.info(f"# Classifying {n} coin(s)...")
 
         for i, coin in enumerate(coins, start=1):
-            xc, yc = coin["ellipse"][:2]
-            logger.info(f"# Coin {i}/{n} centered at ({xc:.1f}, {yc:.1f})")
-            coin.update(self._classify_one(coin["crop"], to_crop(coin["ellipse"])))
+            logger.info(
+                f"# Coin {i}/{n} centered at ({coin.ellipse.xc:.1f}, {coin.ellipse.yc:.1f})"
+            )
+            self._classify_one(coin)
 
         logger.info(f"SUCCESS! Classified {n} coin(s).")
         logger.info("")

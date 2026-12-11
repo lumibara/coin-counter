@@ -136,7 +136,7 @@ python scripts/generate_templates.py
 | **4** | Classification | `src/coin_classification.py` | denomination per coin |
 
 `src/pipeline.py` chains the stages: `run_pipeline(image)` returns the
-denoised image, the edges, the ellipses, and one record per coin with its
+denoised image, the edges, the ellipses, and one `Coin` per coin with its
 ellipse, crop and denomination.
 
 The thresholds below are the defaults in each class's `__init__`.
@@ -250,7 +250,7 @@ coin-counter/
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
-│   ├── structures.py                 # Data structures shared by the stages: Ellipse
+│   ├── structures.py                 # Data structures shared by the stages: Ellipse, Coin, CoinDescriptors
 │   └── visualization.py              # Pipeline and per-coin match figures, annotated boxes
 ├── data/
 │   ├── references/                   # Single-coin reference images, one per denomination

@@ -23,9 +23,17 @@ _EUROS = [name for name in DENOMINATIONS if name in BIMETALLIC]
 
 def record(image, ellipse):
     """
-    Coin record of one ellipse, cut by extract_crops as in the pipeline.
+    Coin of one ellipse, cut by extract_crops as in the pipeline.
     """
     return extract_crops(image, [ellipse])[0]
+
+
+def descriptors_of(coin):
+    """
+    The descriptors of a classified coin.
+    """
+    assert coin.descriptors is not None
+    return coin.descriptors
 
 
 def reference_coin(name, scale=0.86):
@@ -69,7 +77,7 @@ def painted_coin(inner_hsv, outer_hsv):
     hsv[(radius >= 40) & (radius <= 48)] = outer_hsv
     bgr = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
     axis = 50.0 / 0.95
-    return bgr, (50.0, 50.0, axis, axis, 0.0)
+    return bgr, Ellipse(50.0, 50.0, axis, axis, 0.0)
 
 
 def test_rotated_crop_keeps_a_copy_and_the_shifted_ellipse():
@@ -81,16 +89,16 @@ def test_rotated_crop_keeps_a_copy_and_the_shifted_ellipse():
     ellipse = Ellipse(120.0, 110.0, 80.0, 30.0, theta)
     coins = extract_crops(image, [ellipse])
 
-    coins[0]["crop"][0, 0] = 0
+    coins[0].crop[0, 0] = 0
     assert image[0, 0, 0] == 180
 
-    assert coins[0]["ellipse"] == ellipse
-    xc, yc, semi_major, semi_minor, angle = to_crop(coins[0]["ellipse"])
+    assert coins[0].ellipse == ellipse
+    xc, yc, a, b, angle = to_crop(coins[0].ellipse)
     assert angle == pytest.approx(theta)
-    assert semi_major == pytest.approx(80.0)
-    assert semi_minor == pytest.approx(30.0)
+    assert a == pytest.approx(80.0)
+    assert b == pytest.approx(30.0)
     assert xc < 80 and yc < 60
-    height, width = coins[0]["crop"].shape[:2]
+    height, width = coins[0].crop.shape[:2]
     assert 2 * 30 < width < 2 * 80
     assert 2 * 30 < height < 2 * 80
 
@@ -106,8 +114,8 @@ def test_clipped_crop_drops_an_ellipse_outside_the_image():
     coins = extract_crops(image, [outside, clipped])
 
     assert len(coins) == 1
-    assert coins[0]["ellipse"] == clipped
-    assert coins[0]["crop"].shape[:2] == (50, 50)
+    assert coins[0].ellipse == clipped
+    assert coins[0].crop.shape[:2] == (50, 50)
     assert to_crop(clipped) == pytest.approx((10.0, 25.0, 40.0, 25.0, 0.0))
     assert extract_crops(image, []) == []
 
@@ -119,7 +127,7 @@ def test_overlap_zeros_the_other_ellipse():
     image = np.full((200, 250, 3), 255, np.uint8)
     left = Ellipse(100.0, 100.0, 40.0, 40.0, 0.0)
     right = Ellipse(150.0, 100.0, 40.0, 40.0, 0.0)
-    crop = extract_crops(image, [left, right])[0]["crop"]
+    crop = extract_crops(image, [left, right])[0].crop
 
     assert crop[40, 10].tolist() == [255, 255, 255]
     assert crop[40, 75].tolist() == [0, 0, 0]
@@ -133,8 +141,8 @@ def test_copied_ellipse_is_masked_too():
     ellipse = Ellipse(80.0, 80.0, 30.0, 30.0, 0.0)
     copy = Ellipse(*ellipse)
     assert ellipse is not copy
-    alone = extract_crops(image, [ellipse])[0]["crop"]
-    both = extract_crops(image, [ellipse, copy])[0]["crop"]
+    alone = extract_crops(image, [ellipse])[0].crop
+    both = extract_crops(image, [ellipse, copy])[0].crop
 
     assert alone[30, 30].tolist() == [255, 255, 255]
     assert both[30, 30].tolist() == [0, 0, 0]
@@ -147,16 +155,16 @@ def test_warp_centers_a_rotated_ellipse():
     """
     coin = CoinClassifier()
     theta = np.deg2rad(40.0)
-    semi_major, semi_minor = 70.0, 45.0
+    a, b = 70.0, 45.0
     center = (90.0, 80.0)
     crop = np.zeros((180, 200, 3), np.uint8)
     cv2.circle(crop, (int(center[0]), int(center[1])), 3, (0, 255, 0), -1)
     tip = (
-        int(round(center[0] + 0.95 * semi_major * np.cos(theta))),
-        int(round(center[1] + 0.95 * semi_major * np.sin(theta))),
+        int(round(center[0] + 0.95 * a * np.cos(theta))),
+        int(round(center[1] + 0.95 * a * np.sin(theta))),
     )
     cv2.circle(crop, tip, 3, (0, 0, 255), -1)
-    warped = coin._warp(crop, (*center, semi_major, semi_minor, theta))
+    warped = coin._warp(crop, Ellipse(*center, a, b, theta))
 
     green = np.where(warped[:, :, 1] > 200)
     red = np.where(warped[:, :, 2] > 200)
@@ -287,9 +295,9 @@ def test_large_gap_keeps_the_euro_templates():
     high = coin.classify([record(hue_high, ellipse)])[0]
     sat = coin.classify([record(saturation, ellipse)])[0]
 
-    assert low["names"] == _EUROS
-    assert high["names"] == _EUROS
-    assert sat["names"] == _EUROS
+    assert descriptors_of(low).names == _EUROS
+    assert descriptors_of(high).names == _EUROS
+    assert descriptors_of(sat).names == _EUROS
 
 
 def test_small_gap_keeps_the_ordinary_templates():
@@ -301,8 +309,8 @@ def test_small_gap_keeps_the_ordinary_templates():
     close, ellipse = painted_coin((0, 200, 200), (14, 200, 200))
     uniform, _ = painted_coin((0, 200, 200), (0, 200, 200))
 
-    close_names = coin.classify([record(close, ellipse)])[0]["names"]
-    uniform_names = coin.classify([record(uniform, ellipse)])[0]["names"]
+    close_names = descriptors_of(coin.classify([record(close, ellipse)])[0]).names
+    uniform_names = descriptors_of(coin.classify([record(uniform, ellipse)])[0]).names
 
     assert close_names == ordinary
     assert uniform_names == ordinary
@@ -370,9 +378,9 @@ def test_equal_copies_of_a_template_keep_the_first_name():
     assert empty[1] == []
 
 
-def test_classify_adds_the_match_to_each_record():
+def test_classify_fills_in_each_coin():
     """
-    With only the 1cent template, the record keeps its place and gains the warped coin and the region fractions.
+    With only the 1cent template, the coin keeps its ellipse and gains its name and descriptors.
     """
     coin = CoinClassifier()
     coin._templates = coin._templates[:1]
@@ -380,27 +388,17 @@ def test_classify_adds_the_match_to_each_record():
     found = coin.classify([record(image, ellipse)])
 
     assert len(found) == 1
-    coin_result = found[0]
-    assert set(coin_result) == {
-        "ellipse",
-        "crop",
-        "name",
-        "names",
-        "scores",
-        "angle_scores",
-        "best_angles",
-        "aligned_refs",
-        "image",
-        "map",
-        "hist_inner_hsv",
-        "hist_outer_hsv",
-        "region_fracs",
-    }
-    assert coin_result["image"].shape == (100, 100, 3)
-    assert coin_result["map"].shape == (100, 100)
-    assert coin_result["hist_inner_hsv"].shape == (3, 32)
-    assert coin_result["region_fracs"] == (0.7, 0.85, 0.95)
-    assert coin_result["names"] == ["1cent"]
+    result = found[0]
+    assert result.ellipse == ellipse
+    assert result.name == "1cent"
+    descriptors = descriptors_of(result)
+    assert descriptors.warped.shape == (100, 100, 3)
+    assert descriptors.magnitude.shape == (100, 100)
+    assert descriptors.hist_inner.shape == descriptors.hist_outer.shape == (3, 32)
+    assert descriptors.region_fracs == (0.7, 0.85, 0.95)
+    assert descriptors.names == ["1cent"]
+    assert len(descriptors.scores) == len(descriptors.angle_scores) == len(descriptors.best_angles) == 1
+    assert descriptors.aligned_refs[0].shape == (100, 100)
 
 
 def test_reference_coins_keep_their_name():
@@ -422,18 +420,19 @@ def test_reference_coins_keep_their_name():
     for name, expected_angle in angles.items():
         image, ellipse = reference_coin(name)
         result = coin.classify([record(image, ellipse)])[0]
-        scores = dict(zip(result["names"], result["scores"]))
+        descriptors = descriptors_of(result)
+        scores = dict(zip(descriptors.names, descriptors.scores))
         own = scores[name]
         others = max(score for label, score in scores.items() if label != name)
-        got = result["best_angles"][result["names"].index(name)]
+        got = descriptors.best_angles[descriptors.names.index(name)]
 
-        assert result["name"] == name
+        assert result.name == name
         assert own - others > 0.08
         assert abs(got - expected_angle) < 2.0
         if name in _EUROS:
-            assert result["names"] == _EUROS
+            assert descriptors.names == _EUROS
         else:
-            assert result["names"] == [
+            assert descriptors.names == [
                 label for label in DENOMINATIONS if label not in _EUROS
             ]
 
@@ -554,7 +553,7 @@ def test_rotated_neighbour_zeros_its_own_pixels():
     image = np.full((200, 200, 3), 255, np.uint8)
     horizontal = Ellipse(100.0, 100.0, 50.0, 20.0, 0.0)
     vertical = Ellipse(100.0, 100.0, 50.0, 20.0, np.pi / 2)
-    crop = extract_crops(image, [horizontal, vertical])[0]["crop"]
+    crop = extract_crops(image, [horizontal, vertical])[0].crop
 
     assert crop[20, 50].tolist() == [0, 0, 0]
     assert crop[20, 8].tolist() == [255, 255, 255]

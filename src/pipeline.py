@@ -2,21 +2,14 @@
 The full coin pipeline on one image: denoising, edges, ellipses, classification.
 
     result = run_pipeline(image)
-    result.coins    one dict per coin, in image coordinates
-
-Each coin is one dict, built up stage by stage:
-
-    ellipse        Ellipse in the image, see common/structures.py
-    crop           the denoised patch the coin was classified from
-    name           the denomination
-    names, scores, best_angles, image (the warp), map, hist_*    how it was decided
+    result.coins    one Coin per ellipse inside the image, see common/structures.py
 """
 
 from dataclasses import dataclass
 
 import numpy as np
 
-from common.structures import Ellipse
+from common.structures import Coin, Ellipse
 from src.coin_classification import CoinClassifier, extract_crops
 from src.edge_detection import EdgeDetector
 from src.ellipse_detection import EllipseDetector
@@ -28,7 +21,7 @@ class PipelineResult:
     denoised: np.ndarray  # image denoised for edge detection
     edges: list[np.ndarray]  # cleaned contours
     ellipses: list[Ellipse]  # every detected ellipse
-    coins: list[dict]  # one per ellipse inside the image
+    coins: list[Coin]  # one per ellipse inside the image
 
 
 def run_pipeline(
@@ -50,7 +43,7 @@ def run_pipeline(
     edges = EdgeDetector().detect(denoised)
     ellipses = EllipseDetector().detect(edges)
 
-    # Step 3: One record per ellipse inside the image: the ellipse and its crop;
+    # Step 3: One coin per ellipse inside the image: the ellipse and its crop;
     #         Then denoise each crop lightly
     coins = extract_crops(image, ellipses)
     coins = denoiser.clean_crops(coins)
