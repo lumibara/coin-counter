@@ -83,7 +83,7 @@ class BoxedCoin(NamedTuple):
     id: int
     bbox: COCOBox
     area: float  # px^2
-    category: int  # index into DENOMINATIONS, -1 if unnamed
+    category: int  # index into DENOMINATIONS
 
 
 @dataclass

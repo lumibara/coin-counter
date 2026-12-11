@@ -18,10 +18,13 @@ https://huggingface.co/docs/datasets/object_detection
 """
 
 import json
+from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from common.coins import DENOMINATIONS
+from common.structures import BoxedCoin, COCOBox, ImageCoins
 
 OBJECTS = pa.struct(
     [
@@ -78,3 +81,50 @@ def validate(table: pa.Table) -> None:
             # float32 rounding can push area slightly above w * h
             if not 0 < area <= w * h * (1 + 1e-6):
                 raise ValueError(f"{name}: area {area} does not fit box {bbox}")
+
+
+def from_row(row: dict) -> ImageCoins:
+    """
+    Parse one table row into an ImageCoins, one BoxedCoin per coin.
+    """
+    objects = row["objects"]
+    coins = [
+        BoxedCoin(id=coin_id, bbox=COCOBox(*bbox), area=area, category=category)
+        for coin_id, bbox, area, category in zip(
+            objects["id"], objects["bbox"], objects["area"], objects["category"]
+        )
+    ]
+    return ImageCoins(
+        image_id=row["image_id"],
+        file_name=row["file_name"],
+        width=row["width"],
+        height=row["height"],
+        coins=coins,
+    )
+
+
+def to_row(image: ImageCoins) -> dict:
+    """
+    Serialise one ImageCoins into a table row, coins split into parallel lists.
+    """
+    return {
+        "image_id": image.image_id,
+        "file_name": image.file_name,
+        "width": image.width,
+        "height": image.height,
+        "objects": {
+            "id": [coin.id for coin in image.coins],
+            "bbox": [list(coin.bbox) for coin in image.coins],
+            "area": [coin.area for coin in image.coins],
+            "category": [coin.category for coin in image.coins],
+        },
+    }
+
+
+def read_images(path: Path) -> list[ImageCoins]:
+    """
+    Read a labels or predictions parquet file, validate it, one ImageCoins per row.
+    """
+    table = pq.read_table(path)
+    validate(table)
+    return [from_row(row) for row in table.to_pylist()]
