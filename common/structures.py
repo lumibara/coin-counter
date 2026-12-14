@@ -25,8 +25,8 @@ Evaluation: evaluate() in evaluation/metrics.py returns one Metrics per predicti
     Metrics
     ├── images, fully_correct_images_ratio, total_amount_mae
     ├── confusion_matrix
-    └── detection, micro, macro    Scores, per_class    list of Scores
-                                   └── precision, recall, f1
+    └── localization, micro, macro    Scores, per_class    list of Scores
+                                      └── precision, recall, f1
 """
 
 from dataclasses import dataclass
@@ -141,7 +141,7 @@ class Scores:
 class Metrics:
     """
     Metrics of a predictions file against the labels.
-    detection, micro, macro and per_class all come from confusion_matrix.
+    localization, micro, macro and per_class all come from confusion_matrix.
     """
 
     images: int  # predicted images
@@ -149,7 +149,7 @@ class Metrics:
     # rows: label classes in DENOMINATIONS order + a row for extra predictions
     # columns: predicted classes in DENOMINATIONS order + a column for missed labels
     confusion_matrix: np.ndarray
-    detection: Scores  # localization-only metrics
+    localization: Scores  # localization-only metrics
     micro: Scores  # micro metrics
     macro: Scores  # macro metrics
     per_class: list[Scores]  # per-class metrics

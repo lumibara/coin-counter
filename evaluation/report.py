@@ -22,7 +22,7 @@ def to_markdown(metrics: Metrics) -> str:
         "",
         "| Coins | Precision | Recall | F1 |",
         "|---|---:|---:|---:|",
-        _row("Localization", metrics.detection),
+        _row("Localization", metrics.localization),
         _row("Micro", metrics.micro),
         _row("Macro", metrics.macro),
         "",

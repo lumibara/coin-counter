@@ -24,7 +24,7 @@ def metrics():
     return Metrics(
         images=3,
         confusion_matrix=matrix,
-        detection=Scores(0.75, 0.75, 0.75),
+        localization=Scores(0.75, 0.75, 0.75),
         micro=Scores(0.5, 0.5, 0.5),
         macro=Scores(0.125, 0.125, 0.125),
         per_class=per_class,

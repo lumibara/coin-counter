@@ -64,7 +64,7 @@ def test_perfect_predictions_score_one(tmp_path):
     metrics = scores(tmp_path, labels, labels)
 
     assert metrics.micro == Scores(1.0, 1.0, 1.0)
-    assert metrics.detection == Scores(1.0, 1.0, 1.0)
+    assert metrics.localization == Scores(1.0, 1.0, 1.0)
     assert metrics.fully_correct_images_ratio == 1.0
     assert metrics.total_amount_mae == 0.0
 
@@ -78,8 +78,8 @@ def test_wrong_name_missed_and_extra_coins(tmp_path):
     metrics = scores(tmp_path, labels, predictions)
 
     # 2 of 3 coins found, whatever their names
-    assert metrics.detection.precision == pytest.approx(2 / 3)
-    assert metrics.detection.recall == pytest.approx(2 / 3)
+    assert metrics.localization.precision == pytest.approx(2 / 3)
+    assert metrics.localization.recall == pytest.approx(2 / 3)
 
     # 1 coin right out of 3 predictions and 3 labels
     assert metrics.micro.precision == pytest.approx(1 / 3)
@@ -101,7 +101,7 @@ def test_wrong_name_missed_and_extra_coins(tmp_path):
 def test_image_without_predictions_counts_its_coins_as_missed(tmp_path):
     metrics = scores(tmp_path, [record("001.jpg", [boxed("1euro", 0.0)])], [record("001.jpg", [])])
 
-    assert metrics.detection == Scores(0.0, 0.0, 0.0)
+    assert metrics.localization == Scores(0.0, 0.0, 0.0)
     assert metrics.micro.recall == 0.0
 
 
@@ -137,7 +137,7 @@ def test_image_without_coins_on_both_sides_is_fully_correct(tmp_path):
 def test_predictions_on_an_image_without_coins_are_extra(tmp_path):
     metrics = scores(tmp_path, [record("001.jpg", [])], [record("001.jpg", [boxed("1euro", 0.0)])])
 
-    assert metrics.detection == Scores(0.0, 0.0, 0.0)
+    assert metrics.localization == Scores(0.0, 0.0, 0.0)
     assert metrics.confusion_matrix[-1][DENOMINATIONS.index("1euro")] == 1
     assert metrics.fully_correct_images_ratio == 0.0
 

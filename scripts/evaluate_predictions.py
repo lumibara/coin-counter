@@ -66,7 +66,7 @@ def score(labels: Path, predictions: Path, out_dir: Path) -> None:
     shown = out_dir.relative_to(ROOT) if out_dir.is_relative_to(ROOT) else out_dir
     logger.info("SUCCESS! Metrics saved.")
     logger.info(f"  Images:          {metrics.images}")
-    for name in ("detection", "micro", "macro"):
+    for name in ("localization", "micro", "macro"):
         scores = getattr(metrics, name)
         logger.info(
             f"  {name.capitalize() + ':':<16} P {scores.precision:.3f}  R {scores.recall:.3f}  F1 {scores.f1:.3f}"

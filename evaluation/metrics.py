@@ -125,7 +125,7 @@ def evaluate(labels_path: Path, predictions_path: Path) -> Metrics:
     return Metrics(
         images=n_images,
         confusion_matrix=matrix,
-        detection=_prf(matched, extra, missed),
+        localization=_prf(matched, extra, missed),
         micro=_prf(tp.sum(), fp.sum(), fn.sum()),
         macro=Scores(
             precision=fmean(scores.precision for scores in per_class),
