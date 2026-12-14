@@ -34,7 +34,7 @@ jobs:
 
       - name: Evaluate
         run: |
-          python scripts/evaluate_dataset.py \
+          python scripts/evaluate_predictions.py \
             --labels data/target/annotations.parquet \
             --predictions outputs/predictions/predictions.parquet
 

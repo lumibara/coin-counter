@@ -26,7 +26,7 @@ once (see [`fetch_dataset`](#fetch_dataset)):
 python scripts/fetch_dataset.py
 ```
 
-Files, versioning and release steps are in [data/target/README.md](data/target/README.md).
+[data/target/README.md](data/target/README.md) describes each dataset file, how the versions are tracked, and how to release a new one.
 
 ## Quickstart
 
@@ -73,6 +73,62 @@ python run_pipeline.py --image data/target/images/001.jpg
 python run_pipeline.py --image data/target/images/001.jpg --visualization --matches
 ```
 
+### `predict_dataset`
+
+Run the pipeline on every target image and save the predicted coins to a
+parquet file with the layout of `annotations.parquet`. The images are checked
+against `images.sha256` first, and the file stores the dataset fingerprint in
+its metadata. Each image's row is written as soon as it is ready, and the log
+shows one line per image. An image that fails gets a row with no coins, and
+the run ends with an error. Needs the `eval` extra (pyarrow).
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--images` | directory | `data/target/images` | Image folder. It must match `images.sha256`. |
+| `--out` | file | `outputs/predictions/predictions.parquet` | Parquet file to write. |
+
+```bash
+python scripts/predict_dataset.py
+```
+
+### `evaluate_predictions`
+
+Score a predictions file against the labels (see [Evaluation](#evaluation))
+and save `metrics.json` and `metrics.md`. The run stops if the dataset
+fingerprint of the predictions does not match the current images. Only the
+images in the predictions file are scored. Needs the `eval` extra (pyarrow).
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--labels` | file | **required** | Labels parquet file, e.g. `data/target/annotations.parquet`. |
+| `--predictions` | file | **required** | Predictions parquet file, e.g. `outputs/predictions/predictions.parquet`. |
+| `--out-dir` | directory | `outputs/metrics` | Destination for `metrics.json` and `metrics.md`. |
+
+```bash
+python scripts/evaluate_predictions.py \
+    --labels data/target/annotations.parquet \
+    --predictions outputs/predictions/predictions.parquet
+```
+
+### `visualize_dataset`
+
+Draw the annotated coins on the target images: each box with its
+denomination, as stored in `data/target/annotations.parquet`. The annotations
+are checked against the schema first. Needs the `eval` extra (pyarrow).
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--images` | names | every image | Images to draw, by file name or stem: `001` or `001.jpg`. An unknown name stops the run before anything is drawn. |
+| `--out` | directory | `outputs/target_annotations` | Destination for the drawn images, saved under their original names. |
+
+```bash
+# Every image
+python scripts/visualize_dataset.py
+
+# Two images
+python scripts/visualize_dataset.py --images 001 017
+```
+
 ### `fetch_dataset`
 
 Download the target images into `data/target/images/` and check each one
@@ -93,23 +149,16 @@ repository needs it, and in CI it avoids the shared anonymous rate limit.
 python scripts/fetch_dataset.py
 ```
 
-### `visualize_dataset`
+### `release_dataset`
 
-Draw the annotated coins on the target images: each box with its
-denomination, as stored in `data/target/annotations.parquet`. The annotations
-are checked against the schema first. Needs the `eval` extra (pyarrow).
-
-| Parameter | Type | Default | Description |
-| --- | --- | --- | --- |
-| `--images` | names | every image | Images to draw, by file name or stem: `001` or `001.jpg`. An unknown name stops the run before anything is drawn. |
-| `--out` | directory | `outputs/target_annotations` | Destination for the drawn images, saved under their original names. |
+Prepare a new version of the target images: write `data/target/images.sha256`
+from `data/target/images/` and pack the images into
+`outputs/target_images_<tag>.zip`, with the tag from `release.toml`. The zip is
+then attached to a new GitHub release. The full steps are in
+[data/target/README.md](data/target/README.md#releasing-a-new-version).
 
 ```bash
-# Every image
-python scripts/visualize_dataset.py
-
-# Two images
-python scripts/visualize_dataset.py --images 001 017
+python scripts/release_dataset.py
 ```
 
 ### `generate_templates`
@@ -226,6 +275,29 @@ is therefore an average of its reference's magnitude map over shifts of ±5 px,
 rotations of ±2.5° and aspect changes of ±0.1, weighted by a Normal with these
 ranges as 3σ, so the strokes survive as soft ridges.
 
+## Evaluation
+
+`evaluation/metrics.py` compares predicted coins with the labels, image by image.
+
+1. **Match.** A predicted coin matches a labelled one if their box centres are
+   within half the label's radius, `min(w, h) / 2`. Each labelled coin takes
+   its nearest prediction that is not matched yet.
+2. **Count.** Every coin lands in one confusion matrix: rows are label
+   classes, columns predicted classes. An unmatched label goes to the last
+   column (missed), an unmatched prediction to the last row (extra).
+3. **Score.** From the matrix and the image totals:
+
+| Metric | Meaning |
+| --- | --- |
+| Localization P / R / F1 | Coins found, whatever their denomination. |
+| Micro P / R / F1 | Coins found and named right, over all coins. |
+| Macro P / R / F1 | Mean of the per-class scores, each denomination weighted equally. |
+| Per class P / R / F1 | One row per denomination. |
+| Fully correct images | Share of images with every coin found and named right, and nothing extra. |
+| Total amount MAE | Mean absolute error of the image total, in cents. |
+
+`Metrics` in `common/structures.py` documents the result fields.
+
 ## Tests
 
 ```bash
@@ -233,6 +305,15 @@ pytest tests/unit           # per-module tests
 pytest tests/integration    # end to end, on synthetic disks and the reference images
 pytest                      # everything
 ```
+
+## CI
+
+GitHub Actions runs two workflows from `.github/workflows/`:
+
+| Workflow | Runs on | Does |
+| --- | --- | --- |
+| `tests` | every push | `pytest`. Required for merging into `main`. |
+| `evaluate` | every merge into `main`, or by hand | Fetches the images, runs `predict_dataset` and `evaluate_predictions`. The metrics report is shown in the run summary; predictions and metrics are kept as the `metrics` artifact. |
 
 ## Project structure
 
@@ -250,7 +331,7 @@ coin-counter/
 │   ├── dataset.py                    # Image checksums, dataset fingerprint, release.toml reader
 │   ├── logger.py                     # Structured logging setup
 │   ├── paths.py                      # Project-root-relative path helpers
-│   ├── structures.py                 # Data structures: Ellipse, COCOBox, Coin, CoinDescriptors, BoxedCoin, ImageRecord
+│   ├── structures.py                 # Data structures: Ellipse, COCOBox, Coin, CoinDescriptors, BoxedCoin, ImageRecord, Scores, Metrics
 │   └── visualization.py              # Pipeline and per-coin match figures, annotated boxes
 ├── data/
 │   ├── references/                   # Single-coin reference images, one per denomination
@@ -262,18 +343,25 @@ coin-counter/
 │       ├── release.toml              # GitHub release of the images: repo and tag
 │       └── README.md                 # Dataset files, versioning and release steps
 ├── scripts/
+│   ├── evaluate_predictions.py       # Score the predictions against the labels: metrics.json, metrics.md
 │   ├── fetch_dataset.py              # Download and check the target images of the release
 │   ├── generate_templates.py         # Build the templates from the reference images
+│   ├── predict_dataset.py            # Run the pipeline on every target image: predictions.parquet
 │   ├── release_dataset.py            # Write images.sha256 and the release zip
 │   └── visualize_dataset.py          # Draw the annotated boxes on the target images
 ├── evaluation/
+│   ├── metrics.py                    # Coin matching, confusion matrix and scores
+│   ├── predictions.py                # Pipeline coins of one image as an ImageRecord
+│   ├── report.py                     # Metrics as a markdown report
 │   └── schema.py                     # Parquet schema of the labels and predictions
 ├── tests/
 │   ├── integration/                  # End-to-end pipeline tests
 │   └── unit/                         # Per-module unit tests
 ├── logs/                             # Runtime logs (auto-created)
-├── outputs/                          # Saved figures (auto-created)
+├── outputs/                          # Figures, predictions and metrics (auto-created)
+├── .github/workflows/                # CI: tests.yml, evaluate.yml
 ├── pyproject.toml                    # Package metadata, dependencies, pytest settings
+├── changelog                         # Changes per version
 ├── LICENSE
 └── README.md
 ```

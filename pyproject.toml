@@ -8,9 +8,9 @@ version = "1.0"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
-        "opencv-python<5",  # the pipeline probably stalls on OpenCV 5 (003.jpg in CI)
+    "opencv-python<5",  # 4.x, due to CI job issues with 5.x
     "scikit-image>=0.26",
-    "numpy<2.5",  # scikit-image 0.26 ellipse fitting fails on NumPy 2.5
+    "numpy<2.5",  # 2.4.x, due to CI job issues with 2.5
     "matplotlib",
     "pywavelets",
 ]

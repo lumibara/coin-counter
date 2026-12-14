@@ -1,0 +1,14 @@
+1.0
+    - Pipeline on one image:
+        - Denoising: wavelet noise level and spike density are used to set the median, bilateral and Gaussian filters
+        - Edge detection: Canny with Otsu thresholds, contour checks (length, curvature, line-likeness, ellipse fit), outlier pruning
+        - Ellipse detection: scikit-image EllipseModel fits, merged by overlap and centre distance, free edges absorbed by annulus coverage
+        - Classification: warp to a circle, colour gate (bimetallic euro or solid cent coins), gradient magnitude maps correlated with soft templates over 72 angles
+    - run_pipeline prints the total amount and can save two optional figures: a) pipeline stages, b) coin matches
+    - Test dataset: images in a GitHub release, labels committed to git
+    - Dataset tools: fetch, release and visualize
+    - Labels and predictions are in parquet format (pyarrow only)
+    - Algorithm evaluation: localization Pr, Re, F1; macro, micro and per-class Pr, Re, F1; confusion matrix; rate of fully correct images; total amount MAE
+    - CI: tests on every push
+    - CI: metrics on the whole test dataset on every merge into main or on manual launch; the report is shown in the run summary, predictions and metrics are kept as a downloadable artifact
+    - opencv-python capped at <5 and numpy at <2.5, due to CI job failures

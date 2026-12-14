@@ -8,7 +8,7 @@ Score a predictions file against the labels and save the metrics.
 Only the images in the predictions file are scored.
 
 Usage:
-    python scripts/evaluate_dataset.py \
+    python scripts/evaluate_predictions.py \
         --labels data/target/annotations.parquet \
         --predictions outputs/predictions/predictions.parquet
 """
@@ -105,7 +105,7 @@ def main():
 
     log_phase_start(
         logger=logger,
-        phase_name="Dataset evaluation",
+        phase_name="Predictions evaluation",
         description="Score the predicted coins against the labels.",
     )
 
