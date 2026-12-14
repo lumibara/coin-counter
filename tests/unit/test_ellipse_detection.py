@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
+from common.structures import Ellipse
 from src.ellipse_detection import EllipseDetector
 
 
@@ -22,7 +23,7 @@ def ellipse_points(center, semi_major, semi_minor, delta=2):
         360,
         delta,
     )
-    return points.astype(np.float32)
+    return points.astype(np.float32) # type: ignore
 
 
 def rotated_arc(center, semi_major, semi_minor, angle, start, end, shift, delta=2):
@@ -30,14 +31,15 @@ def rotated_arc(center, semi_major, semi_minor, angle, start, end, shift, delta=
     An arc of a rotated ellipse, then moved by shift. Angles are in degrees.
     """
     cx, cy = center
-    points = cv2.ellipse2Poly(
+    poly = cv2.ellipse2Poly(
         (int(cx), int(cy)),
         (int(semi_major), int(semi_minor)),
         angle,
         start,
         end,
         delta,
-    ).astype(np.float32)
+    )
+    points = np.asarray(poly, np.float32)
     points[:, 0] += shift[0]
     points[:, 1] += shift[1]
     return points
@@ -77,11 +79,11 @@ def test_overlap_ratio_for_same_far_and_nested():
     Identical ellipses overlap fully, distant ones do not, and a nested one does.
     """
     detector = EllipseDetector()
-    same = (0, 0, 50, 40, 0.0)
+    same = Ellipse(0, 0, 50, 40, 0.0)
 
     assert detector._ellipse_overlap_ratio(same, same) > 0.95
-    assert detector._ellipse_overlap_ratio((0, 0, 30, 20, 0.0), (400, 0, 30, 20, 0.0)) < 0.05
-    assert detector._ellipse_overlap_ratio((0, 0, 20, 15, 0.0), (0, 0, 80, 60, 0.0)) > 0.95
+    assert detector._ellipse_overlap_ratio(Ellipse(0, 0, 30, 20, 0.0), Ellipse(400, 0, 30, 20, 0.0)) < 0.05
+    assert detector._ellipse_overlap_ratio(Ellipse(0, 0, 20, 15, 0.0), Ellipse(0, 0, 80, 60, 0.0)) > 0.95
 
 
 def test_points_on_the_ellipse_are_close():
@@ -167,14 +169,14 @@ def test_filter_drops_a_tiny_ellipse_and_keeps_a_single_one():
     An ellipse far below the average area is removed. One ellipse is kept.
     """
     detector = EllipseDetector()
-    large = ((0, 0, 100, 100, 0.0), np.zeros((5, 2)))
-    tiny = ((0, 0, 5, 5, 0.0), np.zeros((5, 2)))
+    large = (Ellipse(0, 0, 100, 100, 0.0), np.zeros((5, 2)))
+    tiny = (Ellipse(0, 0, 5, 5, 0.0), np.zeros((5, 2)))
 
     kept = detector._filter_tiny_ellipses([large, tiny])
 
     assert len(detector._filter_tiny_ellipses([large])) == 1
     assert len(kept) == 1
-    assert kept[0][0][2] == 100
+    assert kept[0][0].a == 100
     assert detector._filter_tiny_ellipses([]) == []
 
 

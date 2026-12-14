@@ -1,7 +1,7 @@
 """
-Build a soft template from each reference photo.
+Build a soft template from each reference image.
 
-For every photo:
+For every image:
 
     1. Sigmoid magnitude map of the raw image.
     2. Shift, rotate and stretch that map on an explicit grid.
@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from common.paths import REFERENCE_ORDER, get_reference_dir, get_templates_dir
+from common.coins import DENOMINATIONS
+from common.paths import get_reference_dir, get_templates_dir
 
 # 3 sigma of each parameter.
 DX = 5.0
@@ -134,12 +135,12 @@ def average_template(gray):
     return average.astype(np.float32)
 
 
-def reference_photos(folder):
+def reference_images(folder):
     """
-    PNG photos in folder. Known denominations come first, in REFERENCE_ORDER.
+    PNG images in folder. Known denominations come first, in DENOMINATIONS.
     """
     by_stem = {path.stem: path for path in folder.glob("*.png")}
-    ordered = [by_stem.pop(name) for name in REFERENCE_ORDER if name in by_stem]
+    ordered = [by_stem.pop(name) for name in DENOMINATIONS if name in by_stem]
     ordered.extend(by_stem[name] for name in sorted(by_stem))
     return ordered
 
@@ -158,13 +159,13 @@ def save_template(template, folder, name):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Average a soft template from each reference photo."
+        description="Average a soft template from each reference image."
     )
     parser.add_argument(
         "--input",
         type=Path,
         default=get_reference_dir(),
-        help="Folder of reference photos. Default: data/references",
+        help="Folder of reference images. Default: data/references",
     )
     parser.add_argument(
         "--output",
@@ -174,18 +175,18 @@ def main():
     )
     args = parser.parse_args()
 
-    photos = reference_photos(args.input)
-    if not photos:
-        raise SystemExit(f"no PNG photos in {args.input}")
+    paths = reference_images(args.input)
+    if not paths:
+        raise SystemExit(f"no PNG images in {args.input}")
 
     grid_size = len(variation_grid())
-    for photo in photos:
-        gray = cv2.imread(str(photo), cv2.IMREAD_GRAYSCALE)
+    for path in paths:
+        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
         if gray is None:
-            raise SystemExit(f"could not read {photo}")
-        print(f"{photo.stem}: {gray.shape[1]}x{gray.shape[0]}, {grid_size} variations")
+            raise SystemExit(f"could not read {path}")
+        print(f"{path.stem}: {gray.shape[1]}x{gray.shape[0]}, {grid_size} variations")
         template = average_template(gray)
-        array_path, image_path = save_template(template, args.output, photo.stem)
+        array_path, image_path = save_template(template, args.output, path.stem)
         print(f"  wrote {array_path}")
         print(f"  wrote {image_path}")
 
