@@ -3,7 +3,7 @@ Score a predictions file against the labels and save the metrics.
 
     1. Check that the predictions were made on the current target images.
     2. Compute the metrics (see evaluation/metrics.py and Metrics in common/structures.py).
-    3. Write them to a JSON file and log the main numbers.
+    3. Write metrics.json and metrics.md, and log the main numbers.
 
 Only the images in the predictions file are scored.
 
@@ -29,11 +29,12 @@ from common.dataset import fingerprint
 from common.logger import log_phase_start, setup_logger
 from common.paths import get_manifest_path, get_outputs_dir
 from evaluation.metrics import evaluate
+from evaluation.report import to_markdown
 
 logger = setup_logger(__name__)
 
 
-def score(labels: Path, predictions: Path, out: Path) -> None:
+def score(labels: Path, predictions: Path, out_dir: Path) -> None:
     # Step 1: Verify that the dataset fingerprint of the predictions matches the target images
     metadata = pq.read_schema(predictions).metadata or {}
     made_on = metadata.get(b"dataset_fingerprint", b"").decode()
@@ -55,13 +56,14 @@ def score(labels: Path, predictions: Path, out: Path) -> None:
     # Step 2: Compute metrics
     metrics = evaluate(labels, predictions)
 
-    # Step 3: Save metrics to JSON
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
+    # Step 3: Save metrics as JSON and as a markdown report
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "metrics.json").write_text(
         json.dumps(dataclasses.asdict(metrics), indent=2, default=lambda v: v.tolist())
     )
+    (out_dir / "metrics.md").write_text(to_markdown(metrics))
 
-    shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    shown = out_dir.relative_to(ROOT) if out_dir.is_relative_to(ROOT) else out_dir
     logger.info("SUCCESS! Metrics saved.")
     logger.info(f"  Images:          {metrics.images}")
     for name in ("detection", "micro", "macro"):
@@ -94,10 +96,10 @@ def main():
         help="Predictions parquet file, e.g. outputs/predictions/predictions.parquet",
     )
     parser.add_argument(
-        "--out",
+        "--out-dir",
         type=Path,
-        default=get_outputs_dir() / "metrics" / "metrics.json",
-        help="JSON file to write. Default: outputs/metrics/metrics.json",
+        default=get_outputs_dir() / "metrics",
+        help="Folder for metrics.json and metrics.md. Default: outputs/metrics",
     )
     args = parser.parse_args()
 
@@ -108,7 +110,7 @@ def main():
     )
 
     try:
-        score(args.labels.resolve(), args.predictions.resolve(), args.out.resolve())
+        score(args.labels.resolve(), args.predictions.resolve(), args.out_dir.resolve())
     except (OSError, ValueError) as error:
         logger.error(f"ERROR! {error}")
         sys.exit(1)
