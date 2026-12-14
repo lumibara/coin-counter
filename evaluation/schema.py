@@ -18,6 +18,7 @@ https://huggingface.co/docs/datasets/object_detection
 """
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pyarrow as pa
@@ -129,3 +130,15 @@ def read_images(path: Path) -> list[ImageRecord]:
     table = pq.read_table(path)
     validate(table)
     return [from_row(row) for row in table.to_pylist()]
+
+
+def iter_images(path: Path, batch_size: int = 1000) -> Iterator[ImageRecord]:
+    """
+    Read a labels or predictions parquet file one ImageRecord at a time.
+    Each batch is validated as it is read.
+    """
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=batch_size):
+        table = pa.Table.from_batches([batch])
+        validate(table)
+        for row in table.to_pylist():
+            yield from_row(row)

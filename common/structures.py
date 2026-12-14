@@ -19,6 +19,14 @@ Files, labels and predictions: one ImageRecord per parquet row
 
 A Coin becomes a BoxedCoin through ellipse_box(coin.ellipse), which gives its COCOBox.
 evaluation/schema.py converts ImageRecord to and from parquet rows.
+
+Evaluation: evaluate() in evaluation/metrics.py returns one Metrics per predictions file
+
+    Metrics
+    ├── images, fully_correct_images_ratio, total_amount_mae
+    ├── confusion_matrix
+    └── detection, micro, macro    Scores, per_class    list of Scores
+                                   └── precision, recall, f1
 """
 
 from dataclasses import dataclass
@@ -116,3 +124,36 @@ class ImageRecord:
     width: int  # px
     height: int  # px
     coins: list[BoxedCoin]
+
+
+@dataclass
+class Scores:
+    """
+    Precision, recall and F1.
+    """
+
+    precision: float
+    recall: float
+    f1: float
+
+
+@dataclass
+class Metrics:
+    """
+    Metrics of a predictions file against the labels.
+    detection, micro, macro and per_class all come from confusion_matrix.
+    """
+
+    images: int  # predicted images
+
+    # rows: label classes in DENOMINATIONS order + a row for extra predictions
+    # columns: predicted classes in DENOMINATIONS order + a column for missed labels
+    confusion_matrix: np.ndarray
+    detection: Scores  # localization-only metrics
+    micro: Scores  # micro metrics
+    macro: Scores  # macro metrics
+    per_class: list[Scores]  # per-class metrics
+    fully_correct_images_ratio: (
+        float  # share of images with every coin found and named right
+    )
+    total_amount_mae: float

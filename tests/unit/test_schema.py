@@ -11,6 +11,7 @@ from common.structures import BoxedCoin, COCOBox, ImageRecord
 from evaluation.schema import (
     SCHEMA,
     from_row,
+    iter_images,
     to_row,
     validate,
 )
@@ -60,3 +61,18 @@ def test_category_out_of_range_fails():
 def test_box_past_the_image_edge_fails():
     with pytest.raises(ValueError, match="outside the image"):
         validate(table(image(bbox=COCOBox(80.0, 60.0, 30.0, 40.0))))
+
+
+def test_iter_images_reads_every_row_in_order(tmp_path):
+    """
+    Five images in batches of two: the rows come back whole and in file order.
+    """
+    coin = BoxedCoin(id=1, bbox=COCOBox(10.0, 20.0, 30.0, 40.0), area=1200.0, category=0)
+    records = [
+        ImageRecord(image_id=n, file_name=f"{n:03d}.jpg", width=100, height=100, coins=[coin] * (n % 2))
+        for n in (5, 1, 4, 2, 3)
+    ]
+    path = tmp_path / "images.parquet"
+    pq.write_table(table(*records), path)
+
+    assert list(iter_images(path, batch_size=2)) == records
